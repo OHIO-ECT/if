@@ -1,0 +1,3 @@
+name,device,ipv4_address,ipv4_gateway,enabled,description
+WAN,ens3,dhcp,,true,Uplink
+LAN,ens4,10.0.0.1/24,,true,Internal network

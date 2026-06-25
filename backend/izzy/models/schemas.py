@@ -1,0 +1,297 @@
+"""Row schemas for every CSV file in the config tree.
+
+Each model maps one CSV row. ``CSV_COLUMNS`` fixes the column order so the store
+writes byte-stable output (clean git diffs). Intra-row validation lives here;
+cross-file referential checks live in ``validators.py``.
+
+Teaching-quality error messages are a feature, not a nicety: the student reads the
+error and learns what the firewall expects.
+"""
+
+from __future__ import annotations
+
+import ipaddress
+from typing import ClassVar, Literal
+
+from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+
+PROTOCOLS = {"", "tcp", "udp", "icmp"}
+STATES = {"", "new", "established,related"}
+
+
+def _addr_version(value: str, column: str) -> int:
+    """Return 4 or 6 for an IP or CIDR; raise a teaching error if malformed."""
+    try:
+        if "/" in value:
+            return ipaddress.ip_network(value, strict=False).version
+        return ipaddress.ip_address(value).version
+    except ValueError:
+        raise ValueError(
+            f"the {column!r} field is not a valid IP address or CIDR (got {value!r}). "
+            f"Use something like 10.0.0.5 or 10.0.0.0/24, or leave it blank for 'any'."
+        )
+
+
+def _validate_port_spec(value: str) -> None:
+    """Validate a port / range / comma-list like '80', '8000-8100', '53,80,443'."""
+    for part in value.split(","):
+        part = part.strip()
+        if "-" in part:
+            lo, _, hi = part.partition("-")
+            bounds = (lo, hi)
+        else:
+            bounds = (part,)
+        for p in bounds:
+            if not p.isdigit() or not (1 <= int(p) <= 65535):
+                raise ValueError(
+                    f"the 'dest_port' field has an invalid port {p!r} in {value!r}. "
+                    f"Ports must be 1-65535; use '80', '8000-8100', or '53,80,443'."
+                )
+
+
+class CsvModel(BaseModel):
+    """Base for row models: fixed column order + CSV serialisation."""
+
+    model_config = ConfigDict(extra="forbid")
+    CSV_COLUMNS: ClassVar[list[str]] = []
+
+    def to_row(self) -> dict[str, str]:
+        row: dict[str, str] = {}
+        for col in self.CSV_COLUMNS:
+            val = getattr(self, col)
+            if isinstance(val, bool):
+                row[col] = "true" if val else "false"
+            elif val is None:
+                row[col] = ""
+            else:
+                row[col] = str(val)
+        return row
+
+
+class Rule(CsvModel):
+    CSV_COLUMNS = [
+        "id", "interface", "family", "action", "source", "destination",
+        "protocol", "dest_port", "state", "enabled", "log", "locked", "description",
+    ]
+
+    id: str
+    interface: str
+    family: Literal["ipv4", "ipv6", "any"] = "ipv4"
+    action: Literal["accept", "drop", "reject"]
+    source: str = ""
+    destination: str = ""
+    protocol: str = ""
+    dest_port: str = ""
+    state: str = ""
+    enabled: bool = True
+    log: bool = False
+    locked: bool = False
+    description: str = ""
+
+    @field_validator("protocol")
+    @classmethod
+    def _check_protocol(cls, v: str) -> str:
+        if v not in PROTOCOLS:
+            raise ValueError(
+                f"'protocol' must be one of tcp, udp, icmp, or blank for any (got {v!r})."
+            )
+        return v
+
+    @field_validator("state")
+    @classmethod
+    def _check_state(cls, v: str) -> str:
+        norm = v.strip()
+        if norm == "related,established":
+            norm = "established,related"
+        if norm not in STATES:
+            raise ValueError(
+                f"'state' must be blank (any), 'new', or 'established,related' (got {v!r})."
+            )
+        return norm
+
+    @model_validator(mode="after")
+    def _check_consistency(self) -> "Rule":
+        # dest_port only makes sense for tcp/udp.
+        if self.dest_port:
+            if self.protocol not in {"tcp", "udp"}:
+                raise ValueError(
+                    "'dest_port' is only valid when 'protocol' is tcp or udp "
+                    f"(this rule has protocol={self.protocol or 'any'!r}). "
+                    "A port number has no meaning without TCP or UDP."
+                )
+            _validate_port_spec(self.dest_port)
+
+        # source / destination address family must agree with the family column.
+        for column in ("source", "destination"):
+            value = getattr(self, column)
+            if not value:
+                continue
+            version = _addr_version(value, column)
+            if self.family == "ipv4" and version == 6:
+                raise ValueError(
+                    f"this rule is family=ipv4 but its {column!r} ({value}) is an IPv6 "
+                    f"address. Set family=ipv6, or use an IPv4 address."
+                )
+            if self.family == "ipv6" and version == 4:
+                raise ValueError(
+                    f"this rule is family=ipv6 but its {column!r} ({value}) is an IPv4 "
+                    f"address. Set family=ipv4, or use an IPv6 address."
+                )
+
+        # interface=any and family=any are reserved for deny rows.
+        if self.interface == "any" and self.action == "accept":
+            raise ValueError(
+                "interface 'any' is reserved for deny rules. An 'accept any' rule would "
+                "defeat the per-interface model; pick a specific interface."
+            )
+        if self.family == "any" and self.action == "accept":
+            raise ValueError(
+                "family 'any' is reserved for deny rules; an accept rule must target "
+                "ipv4 or ipv6."
+            )
+        return self
+
+
+class Interface(CsvModel):
+    CSV_COLUMNS = ["name", "device", "ipv4_address", "ipv4_gateway", "enabled", "description"]
+
+    name: str
+    device: str
+    ipv4_address: str = "dhcp"
+    ipv4_gateway: str = ""
+    enabled: bool = True
+    description: str = ""
+
+    @field_validator("ipv4_address")
+    @classmethod
+    def _check_address(cls, v: str) -> str:
+        if v in ("", "dhcp"):
+            return v
+        try:
+            ipaddress.ip_network(v, strict=False)
+        except ValueError:
+            raise ValueError(
+                f"'ipv4_address' must be a CIDR like 10.0.0.1/24 or the literal 'dhcp' "
+                f"(got {v!r})."
+            )
+        return v
+
+    @field_validator("ipv4_gateway")
+    @classmethod
+    def _check_gateway(cls, v: str) -> str:
+        if v:
+            try:
+                ipaddress.ip_address(v)
+            except ValueError:
+                raise ValueError(f"'ipv4_gateway' must be a bare IP address (got {v!r}).")
+        return v
+
+
+class DhcpScope(CsvModel):
+    CSV_COLUMNS = [
+        "interface", "range_start", "range_end", "lease_time",
+        "gateway", "dns", "enabled", "description",
+    ]
+
+    interface: str
+    range_start: str
+    range_end: str
+    lease_time: str = "12h"
+    gateway: str = ""
+    dns: str = ""
+    enabled: bool = True
+    description: str = ""
+
+    @field_validator("range_start", "range_end", "gateway")
+    @classmethod
+    def _check_ip(cls, v: str) -> str:
+        if v:
+            try:
+                ipaddress.ip_address(v)
+            except ValueError:
+                raise ValueError(f"expected a bare IPv4 address (got {v!r}).")
+        return v
+
+
+class DnsEntry(CsvModel):
+    CSV_COLUMNS = ["type", "name", "address", "enabled", "description"]
+
+    type: Literal["upstream", "host"]
+    name: str = ""
+    address: str
+    enabled: bool = True
+    description: str = ""
+
+    @model_validator(mode="after")
+    def _check_entry(self) -> "DnsEntry":
+        try:
+            ipaddress.ip_address(self.address)
+        except ValueError:
+            raise ValueError(f"DNS 'address' must be a bare IP (got {self.address!r}).")
+        if self.type == "host" and not self.name:
+            raise ValueError("a 'host' DNS record needs a 'name' (the hostname to resolve).")
+        return self
+
+
+class Route(CsvModel):
+    CSV_COLUMNS = ["destination", "gateway", "interface", "enabled", "description"]
+
+    destination: str
+    gateway: str
+    interface: str = ""
+    enabled: bool = True
+    description: str = ""
+
+    @field_validator("destination")
+    @classmethod
+    def _check_dest(cls, v: str) -> str:
+        try:
+            ipaddress.ip_network(v, strict=False)
+        except ValueError:
+            raise ValueError(f"route 'destination' must be a CIDR (got {v!r}).")
+        return v
+
+    @field_validator("gateway")
+    @classmethod
+    def _check_gw(cls, v: str) -> str:
+        try:
+            ipaddress.ip_address(v)
+        except ValueError:
+            raise ValueError(f"route 'gateway' must be a bare IP (got {v!r}).")
+        return v
+
+
+class User(CsvModel):
+    CSV_COLUMNS = ["username", "password"]
+
+    username: str
+    password: str
+
+
+class Settings(BaseModel):
+    """Typed view of the key/value settings.csv, preserving unknown keys."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    ipv6_enabled: bool = False
+    commit_confirm_timeout: int = 120
+    extras: dict[str, str] = {}
+
+    @classmethod
+    def from_rows(cls, rows: list[dict[str, str]]) -> "Settings":
+        kv = {r["key"]: r["value"] for r in rows}
+        known = {"ipv6_enabled", "commit_confirm_timeout"}
+        extras = {k: v for k, v in kv.items() if k not in known}
+        return cls(
+            ipv6_enabled=kv.get("ipv6_enabled", "false"),
+            commit_confirm_timeout=int(kv.get("commit_confirm_timeout", "120")),
+            extras=extras,
+        )
+
+    def to_rows(self) -> list[dict[str, str]]:
+        rows = [
+            {"key": "ipv6_enabled", "value": "true" if self.ipv6_enabled else "false"},
+            {"key": "commit_confirm_timeout", "value": str(self.commit_confirm_timeout)},
+        ]
+        rows.extend({"key": k, "value": v} for k, v in self.extras.items())
+        return rows

@@ -1,0 +1,311 @@
+"""The apply pipeline and commit-confirm engine.
+
+Pipeline (every change and every restore):
+
+    validate -> render -> nft -c (dry) -> apply live -> commit
+
+Commit-confirm uses an asyncio dead-man timer on the uvicorn loop: an apply can be
+made provisional with a timeout; if the student doesn't confirm in time it
+auto-reverts (git reset to the prior commit, then re-render-and-reapply). The
+pending token + prior hash + deadline are persisted to /run so a daemon restart
+mid-window resumes or reverts.
+
+Hard invariant: every restore/rollback/import/reset ends in re-render-and-reapply
+(`reapply_from_tree`). A git checkout that skipped the re-render would silently
+diverge the tree from the live services.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import secrets
+import subprocess
+import time
+from dataclasses import dataclass, field
+
+from . import config
+from .models import (
+    ConfigValidationError,
+    DhcpScope,
+    DnsEntry,
+    Interface,
+    Route,
+    Rule,
+    Settings,
+    validate_config,
+)
+from .renderers import render_dnsmasq, render_networkd, render_nft
+from .store import CsvStore, GitStore
+
+log = logging.getLogger("izzy.apply")
+
+
+class ApplyError(RuntimeError):
+    """A render/dry-check/live-apply step failed. Message is student-facing."""
+
+
+@dataclass
+class ConfigBundle:
+    rules: list[Rule]
+    interfaces: list[Interface]
+    dhcp: list[DhcpScope]
+    dns: list[DnsEntry]
+    routes: list[Route]
+    settings: Settings
+
+
+@dataclass
+class Rendered:
+    nft: str
+    dnsmasq: str
+    networkd: dict[str, str] = field(default_factory=dict)
+
+
+class Engine:
+    """Owns the store, the git repo, and the apply/commit-confirm state machine."""
+
+    def __init__(self, store: CsvStore | None = None, git: GitStore | None = None):
+        self.store = store or CsvStore()
+        self.git = git or GitStore()
+        self._lock = asyncio.Lock()
+        self._pending: dict | None = None
+        self._revert_task: asyncio.Task | None = None
+
+    # --- load / validate / render ------------------------------------------
+    def load_bundle(self) -> ConfigBundle:
+        return ConfigBundle(
+            rules=self.store.load_rules(),
+            interfaces=self.store.load_interfaces(),
+            dhcp=self.store.load_dhcp(),
+            dns=self.store.load_dns(),
+            routes=self.store.load_routes(),
+            settings=self.store.load_settings(),
+        )
+
+    def validate(self, bundle: ConfigBundle) -> None:
+        validate_config(
+            rules=bundle.rules,
+            interfaces=bundle.interfaces,
+            settings=bundle.settings,
+            dhcp=bundle.dhcp,
+            routes=bundle.routes,
+        )
+
+    def render(self, bundle: ConfigBundle) -> Rendered:
+        return Rendered(
+            nft=render_nft(bundle.rules, bundle.interfaces, bundle.settings),
+            dnsmasq=render_dnsmasq(bundle.dhcp, bundle.dns, bundle.interfaces),
+            networkd=render_networkd(bundle.interfaces, bundle.routes),
+        )
+
+    # --- dry-check + live apply --------------------------------------------
+    def _dry_check_nft(self, ruleset: str) -> None:
+        try:
+            proc = subprocess.run(
+                ["nft", "-c", "-f", "-"], input=ruleset, capture_output=True, text=True
+            )
+        except FileNotFoundError:
+            if config.APPLY_LIVE:
+                raise ApplyError("nft binary not found, but IZZY_APPLY is on.")
+            log.warning("nft not found; skipping dry-check (dev mode).")
+            return
+        if proc.returncode == 0:
+            return
+        stderr = proc.stderr.strip()
+        permissionish = any(
+            s in stderr.lower()
+            for s in ("not permitted", "permission denied", "cannot open")
+        )
+        if not config.APPLY_LIVE and permissionish:
+            log.warning("nft dry-check skipped (no privilege in dev mode): %s", stderr)
+            return
+        raise ApplyError(f"nftables rejected the compiled ruleset:\n{stderr}")
+
+    def _write_render_artifacts(self, rendered: Rendered) -> None:
+        config.RENDER_DIR.mkdir(parents=True, exist_ok=True)
+        config.NFT_RULESET_FILE.write_text(rendered.nft)
+        (config.RENDER_DIR / "dnsmasq.conf").write_text(rendered.dnsmasq)
+
+    def _apply_live(self, rendered: Rendered) -> None:
+        self._write_render_artifacts(rendered)
+        if not config.APPLY_LIVE:
+            log.info("IZZY_APPLY off; rendered artifacts written, live apply skipped.")
+            return
+
+        # nftables — atomic replace of our table.
+        self._run(["nft", "-f", str(config.NFT_RULESET_FILE)], "apply nftables ruleset")
+
+        # dnsmasq — render conf then restart (DHCP config needs a restart).
+        config.DNSMASQ_CONF_FILE.parent.mkdir(parents=True, exist_ok=True)
+        config.DNSMASQ_CONF_FILE.write_text(rendered.dnsmasq)
+        self._run(["systemctl", "restart", "dnsmasq"], "reload dnsmasq", check=False)
+
+        # systemd-networkd — write .network files then reload + reconfigure.
+        config.NETWORKD_DIR.mkdir(parents=True, exist_ok=True)
+        for name, content in rendered.networkd.items():
+            (config.NETWORKD_DIR / name).write_text(content)
+        self._run(["networkctl", "reload"], "reload networkd", check=False)
+
+    def _run(self, cmd: list[str], what: str, check: bool = True) -> None:
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True)
+        except FileNotFoundError:
+            raise ApplyError(f"could not {what}: {cmd[0]} not found.")
+        if check and proc.returncode != 0:
+            raise ApplyError(f"could not {what}: {proc.stderr.strip()}")
+        if proc.returncode != 0:
+            log.warning("%s returned %d: %s", what, proc.returncode, proc.stderr.strip())
+
+    # --- core: re-render and reapply the current tree (no commit) ----------
+    def reapply_from_tree(self) -> None:
+        bundle = self.load_bundle()
+        self.validate(bundle)
+        rendered = self.render(bundle)
+        self._dry_check_nft(rendered.nft)
+        self._apply_live(rendered)
+
+    # --- public apply (with optional commit-confirm) -----------------------
+    async def apply_change(self, message: str, confirm_timeout: int | None = None) -> dict:
+        async with self._lock:
+            prior = self.git.head() if self.git._has_head() else None
+
+            bundle = self.load_bundle()
+            try:
+                self.validate(bundle)
+                rendered = self.render(bundle)
+                self._dry_check_nft(rendered.nft)
+            except (ConfigValidationError, ApplyError):
+                # Pre-apply failure: live untouched. Leave the edit in the working
+                # tree so the student can read the error and fix it.
+                raise
+
+            try:
+                self._apply_live(rendered)
+            except ApplyError:
+                # Live apply failed after dry-check passed (rare). Restore tree to
+                # the last good commit and reapply it so tree == live.
+                if prior:
+                    self.git.reset_to(prior)
+                    self.reapply_from_tree()
+                raise
+
+            new_head = self.git.commit(message)
+
+            # supersede any pending confirm: building on top auto-confirms it.
+            await self._cancel_pending()
+
+            if confirm_timeout and prior:
+                token = secrets.token_hex(8)
+                deadline = time.time() + confirm_timeout
+                self._pending = {"token": token, "prior": prior, "deadline": deadline}
+                self._persist_pending()
+                self._revert_task = asyncio.create_task(
+                    self._dead_man(token, prior, confirm_timeout)
+                )
+                return {"head": new_head, "pending_confirm": token, "deadline": deadline}
+
+            return {"head": new_head, "pending_confirm": None}
+
+    async def confirm(self) -> dict:
+        async with self._lock:
+            if not self._pending:
+                raise ApplyError("there is no pending change to confirm.")
+            head = self.git.head()
+            await self._cancel_pending()
+            return {"confirmed": True, "head": head}
+
+    async def _dead_man(self, token: str, prior: str, timeout: float) -> None:
+        try:
+            await asyncio.sleep(timeout)
+        except asyncio.CancelledError:
+            return
+        async with self._lock:
+            if not self._pending or self._pending["token"] != token:
+                return
+            log.warning("commit-confirm expired; auto-reverting to %s", prior[:8])
+            self.git.reset_to(prior)
+            self.reapply_from_tree()
+            self._pending = None
+            self._clear_persisted_pending()
+
+    async def _cancel_pending(self) -> None:
+        self._pending = None
+        self._clear_persisted_pending()
+        task, self._revert_task = self._revert_task, None
+        if task and not task.done():
+            task.cancel()
+
+    # --- restores (each ends in reapply_from_tree) -------------------------
+    async def rollback(self, ref: str) -> dict:
+        async with self._lock:
+            await self._cancel_pending()
+            head = self.git.reset_to(ref)
+            self.reapply_from_tree()
+            return {"head": head}
+
+    async def reset_defaults(self) -> dict:
+        async with self._lock:
+            await self._cancel_pending()
+            self.store.reset_hwm()
+            head = self.git.reset_to_default(wipe_history=True)
+            self.reapply_from_tree()
+            return {"head": head}
+
+    async def import_zip(self, zip_path) -> dict:
+        async with self._lock:
+            await self._cancel_pending()
+            self.git.import_zip(zip_path)
+            head = self.git.commit("Import config")
+            self.reapply_from_tree()
+            return {"head": head}
+
+    def status(self) -> dict:
+        return {
+            "pending_confirm": self._pending["token"] if self._pending else None,
+            "deadline": self._pending["deadline"] if self._pending else None,
+            "head": self.git.head() if self.git._has_head() else None,
+            "apply_live": config.APPLY_LIVE,
+        }
+
+    # --- pending-confirm persistence (survives daemon restart) -------------
+    def _persist_pending(self) -> None:
+        config.RUN_DIR.mkdir(parents=True, exist_ok=True)
+        config.PENDING_CONFIRM_FILE.write_text(json.dumps(self._pending))
+
+    def _clear_persisted_pending(self) -> None:
+        config.PENDING_CONFIRM_FILE.unlink(missing_ok=True)
+
+    async def resume_pending(self) -> None:
+        """On startup: re-arm or immediately fire an in-flight commit-confirm."""
+        if not config.PENDING_CONFIRM_FILE.exists():
+            return
+        try:
+            data = json.loads(config.PENDING_CONFIRM_FILE.read_text())
+        except (ValueError, OSError):
+            self._clear_persisted_pending()
+            return
+        remaining = data["deadline"] - time.time()
+        self._pending = data
+        if remaining <= 0:
+            log.warning("pending commit-confirm already expired at startup; reverting.")
+            async with self._lock:
+                self.git.reset_to(data["prior"])
+                self.reapply_from_tree()
+                self._pending = None
+                self._clear_persisted_pending()
+        else:
+            self._revert_task = asyncio.create_task(
+                self._dead_man(data["token"], data["prior"], remaining)
+            )
+
+
+_engine: Engine | None = None
+
+
+def get_engine() -> Engine:
+    global _engine
+    if _engine is None:
+        _engine = Engine()
+    return _engine

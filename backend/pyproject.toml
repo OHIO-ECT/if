@@ -1,0 +1,30 @@
+[project]
+name = "izzy"
+version = "1.0.0"
+description = "Izzy Firewall (IF) backend daemon — a teaching firewall for networking labs"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "pydantic>=2.6",
+    "python-multipart>=0.0.9",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "httpx>=0.27",
+]
+
+[project.scripts]
+izzy-backend = "izzy.main:run"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["izzy*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

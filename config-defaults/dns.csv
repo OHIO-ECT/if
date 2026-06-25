@@ -1,0 +1,4 @@
+type,name,address,enabled,description
+upstream,,1.1.1.1,true,Primary upstream
+upstream,,8.8.8.8,true,Secondary upstream
+host,server.lab,10.0.0.5,true,Static A record
