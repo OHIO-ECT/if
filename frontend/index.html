@@ -5,14 +5,17 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Izzy Firewall (IF)</title>
   <link rel="stylesheet" href="styles.css" />
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦔</text></svg>" />
+  <link rel="icon" type="image/png" href="assets/logo.png" />
 </head>
 <body x-data="izzyApp()" x-init="init()" x-cloak>
 
   <!-- ================= LOGIN ================= -->
   <div class="login-wrap" x-show="ready && !authed">
     <form class="login-card" @submit.prevent="doLogin()">
-      <h2>🦔 Izzy Firewall</h2>
+      <div class="login-head">
+        <img src="assets/logo.png" class="brand-img lg" alt="Izzy Firewall logo" />
+        <h2>Izzy Firewall</h2>
+      </div>
       <p>A router that can say no.</p>
       <div class="field"><label>Username</label><input x-model="loginUser" autocomplete="username" /></div>
       <div class="field"><label>Password</label><input type="password" x-model="loginPass" autocomplete="current-password" /></div>
@@ -27,7 +30,7 @@
     <!-- topbar -->
     <div class="topbar">
       <div class="brand">
-        <span class="logo">🦔</span>
+        <img src="assets/logo.png" class="brand-img" alt="" />
         <h1>Izzy Firewall</h1>
         <span class="badge">IF</span>
       </div>

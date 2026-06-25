@@ -13,6 +13,9 @@ Type=simple
 # unprivileged component - that is the security boundary. The socket is group
 # www-data / mode 0660 so nginx can connect but holds no privilege.
 User=root
+# Run with the www-data group so /run/izzy and the socket are reachable by nginx
+# (nginx connects to the socket but holds no privilege; root is the sole writer).
+Group=www-data
 RuntimeDirectory=izzy
 RuntimeDirectoryMode=0750
 StateDirectory=izzy

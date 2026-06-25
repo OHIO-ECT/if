@@ -44,8 +44,11 @@ body {
   border-bottom: 2px solid var(--green);
 }
 .brand { display: flex; align-items: center; gap: 10px; }
-.brand .logo { font-size: 22px; }
 .brand h1 { font-size: 18px; margin: 0; color: var(--green); font-weight: 700; letter-spacing: .2px; }
+.brand-img { height: 30px; width: 30px; border-radius: 7px; object-fit: cover; display: block; }
+.brand-img.lg { height: 56px; width: 56px; border-radius: 12px; }
+.login-head { display: flex; align-items: center; gap: 12px; margin-bottom: 2px; }
+.login-head h2 { margin: 0; }
 .badge {
   font-size: 11px; font-weight: 700; color: var(--green);
   border: 1.5px solid var(--green); border-radius: 6px; padding: 2px 8px; text-transform: uppercase;

@@ -87,7 +87,9 @@ tar -C "$SCRIPT_DIR" --exclude=.git --exclude='__pycache__' -cf - . | tar -C "$A
 log "Creating Python venv + installing backend (this pulls FastAPI/uvicorn/pydantic)..."
 python3 -m venv "$VENV_DIR"
 "$VENV_DIR/bin/pip" install -q --upgrade pip >/dev/null
-"$VENV_DIR/bin/pip" install -q "$APP_DIR/backend" >/dev/null
+# Editable install: a re-run of setup.sh re-syncs the code into $APP_DIR and the
+# service picks it up on restart, with no version-bump dance.
+"$VENV_DIR/bin/pip" install -q -e "$APP_DIR/backend" >/dev/null
 log "Backend installed."
 
 # ---- 5. seed the config tree (positional interface convention) -------------
@@ -148,7 +150,9 @@ fi
 
 # ---- 10. start services ----------------------------------------------------
 log "Starting services..."
-systemctl enable --now izzy-backend >/dev/null
+# restart (not just enable --now) so a re-run applies updated code/unit/frontend.
+systemctl enable izzy-backend >/dev/null
+systemctl restart izzy-backend
 sleep 1
 systemctl restart nginx
 
