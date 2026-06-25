@@ -10,4 +10,4 @@ venv/
 
 # Rendered service configs and runtime state are NEVER tracked.
 # (On a real box these live under /var/lib/izzy, /run/izzy, /etc/dnsmasq.d,
-# /etc/systemd/network. They are regenerated from the CSV tree on every apply.)
+# /etc/NetworkManager/system-connections. They are regenerated from the CSV tree on every apply.)

@@ -1,4 +1,4 @@
-"""Static routes (rendered into systemd-networkd)."""
+"""Static routes (rendered into NetworkManager)."""
 
 from __future__ import annotations
 

@@ -2,7 +2,7 @@
 
 from izzy import config
 from izzy.models import Interface, Rule, Settings
-from izzy.renderers import render_dnsmasq, render_networkd, render_nft
+from izzy.renderers import render_dnsmasq, render_networkmanager, render_nft
 from izzy.store import CsvStore
 
 
@@ -76,11 +76,16 @@ def test_dnsmasq_render():
     assert "interface=ens4" in out
 
 
-def test_networkd_render():
+def test_networkmanager_render():
     s = _defaults()
-    files = render_networkd(s.load_interfaces(), s.load_routes())
-    assert "10-izzy-wan.network" in files
-    assert "10-izzy-lan.network" in files
-    assert "DHCP=ipv4" in files["10-izzy-wan.network"]
-    assert "Address=10.0.0.1/24" in files["10-izzy-lan.network"]
-    assert "Name=ens3" in files["10-izzy-wan.network"]
+    files = render_networkmanager(s.load_interfaces(), s.load_routes())
+    assert "izzy-wan.nmconnection" in files
+    assert "izzy-lan.nmconnection" in files
+    wan = files["izzy-wan.nmconnection"]
+    lan = files["izzy-lan.nmconnection"]
+    # WAN is dhcp -> method=auto; LAN is a static CIDR -> method=manual.
+    assert "method=auto" in wan
+    assert "interface-name=ens3" in wan
+    assert "id=izzy-wan" in wan
+    assert "method=manual" in lan
+    assert "address1=10.0.0.1/24" in lan

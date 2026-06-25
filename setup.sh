@@ -14,10 +14,10 @@
 #                    change live on an already-provisioned box.
 #   --install-only   install + configure, but do NOT apply the firewall live or
 #                    touch networking (use on a box you don't want to reconfigure).
-#   --keep-nm        leave NetworkManager managing interfaces (skip the networkd flip).
+#   --keep-networkd  leave systemd-networkd managing interfaces (skip the NetworkManager flip).
 #   --yes            skip the "this reconfigures the box" confirmation prompt.
 #
-# WARNING: by default this flips interface management to systemd-networkd, frees
+# WARNING: by default this flips interface management to NetworkManager, frees
 # port 53 from systemd-resolved, and applies a live nftables ruleset. That is the
 # point on a disposable VM, but it will drop a live SSH session on a desktop. Do
 # not run it on a machine you can't reach via console.
@@ -31,14 +31,14 @@ CONFIG_DIR=/etc/izzy/config
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 INSTALL_ONLY=0
-KEEP_NM=0
+KEEP_NETWORKD=0
 ASSUME_YES=0
 UPDATE=0
 for arg in "$@"; do
   case "$arg" in
     --update) UPDATE=1 ;;
     --install-only) INSTALL_ONLY=1 ;;
-    --keep-nm) KEEP_NM=1 ;;
+    --keep-networkd) KEEP_NETWORKD=1 ;;
     --yes|-y) ASSUME_YES=1 ;;
     *) echo "unknown flag: $arg" >&2; exit 2 ;;
   esac
@@ -71,7 +71,7 @@ if [ "$UPDATE" -eq 1 ]; then
 fi
 
 if [ "$ASSUME_YES" -eq 0 ] && [ "$INSTALL_ONLY" -eq 0 ]; then
-  warn "This will reconfigure networking (networkd), free port 53, and apply a live firewall."
+  warn "This will reconfigure networking (NetworkManager), free port 53, and apply a live firewall."
   warn "Intended for a fresh GNS3 VM. Re-run with --install-only to skip the live changes."
   read -r -p "Continue? [y/N] " ans
   [ "${ans,,}" = "y" ] || die "aborted."
@@ -82,7 +82,7 @@ log "Installing packages..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq \
-  nginx python3-venv python3-pip conntrack dnsmasq nftables git curl ca-certificates \
+  nginx python3-venv python3-pip conntrack dnsmasq nftables network-manager git curl ca-certificates \
   >/dev/null
 log "Packages installed."
 
@@ -150,21 +150,25 @@ IZZY_CONFIG_DIR="$CONFIG_DIR" IZZY_CONFIG_DEFAULTS="$APP_DIR/config-defaults" \
 
 # ---- 9. networking + live apply --------------------------------------------
 if [ "$INSTALL_ONLY" -eq 0 ]; then
-  log "Enabling systemd-networkd / systemd-resolved..."
-  systemctl enable --now systemd-networkd >/dev/null 2>&1 || true
+  log "Ensuring NetworkManager / systemd-resolved are running..."
+  systemctl enable --now NetworkManager >/dev/null 2>&1 || warn "could not start NetworkManager"
   systemctl enable --now systemd-resolved >/dev/null 2>&1 || true
 
-  log "Applying the firewall + services (render -> nft -> dnsmasq -> networkd)..."
+  # Flip first so NetworkManager owns the interfaces before izzy writes keyfiles.
+  if [ "$KEEP_NETWORKD" -eq 0 ]; then
+    log "Handing interface management to NetworkManager (renderer flip; disabling systemd-networkd)..."
+    install -m0600 "$SCRIPT_DIR/deploy/netplan/00-izzy-nm.yaml" /etc/netplan/00-izzy-nm.yaml
+    netplan generate >/dev/null 2>&1 || warn "netplan generate failed"
+    netplan apply    >/dev/null 2>&1 || warn "netplan apply failed"
+    systemctl disable --now systemd-networkd >/dev/null 2>&1 || true
+  fi
+
+  log "Applying the firewall + services (render -> nft -> dnsmasq -> NetworkManager)..."
   IZZY_CONFIG_DIR="$CONFIG_DIR" IZZY_CONFIG_DEFAULTS="$APP_DIR/config-defaults" \
     IZZY_VAR_DIR=/var/lib/izzy IZZY_RUN_DIR=/run/izzy IZZY_APPLY=on \
     "$VENV_DIR/bin/izzy-ctl" apply || warn "live apply reported a problem (see output above)"
-
-  if [ "$KEEP_NM" -eq 0 ] && systemctl list-unit-files | grep -q '^NetworkManager.service'; then
-    log "Handing interface management to systemd-networkd (disabling NetworkManager)..."
-    systemctl disable --now NetworkManager >/dev/null 2>&1 || warn "could not disable NetworkManager"
-  fi
 else
-  warn "--install-only: skipping live firewall apply and the networkd flip."
+  warn "--install-only: skipping live firewall apply and the NetworkManager flip."
 fi
 
 # ---- 10. start services ----------------------------------------------------

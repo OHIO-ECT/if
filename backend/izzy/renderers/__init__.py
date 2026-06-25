@@ -5,7 +5,7 @@ the "intent is CSV, implementation is rendered" boundary crisp.
 """
 
 from .dnsmasq import render_dnsmasq
-from .networkd import render_networkd
+from .networkmanager import render_networkmanager
 from .nft import interface_device_map, render_nft
 
-__all__ = ["render_nft", "interface_device_map", "render_dnsmasq", "render_networkd"]
+__all__ = ["render_nft", "interface_device_map", "render_dnsmasq", "render_networkmanager"]

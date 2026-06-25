@@ -14,13 +14,13 @@ sudo ./setup.sh
 
 Then open `http://<box-ip>/` and sign in with `itsclass` / `class115#`.
 
-`setup.sh` installs and configures everything (nginx, the Python backend, dnsmasq, nftables, systemd-networkd, the config tree, services) and is idempotent. It is meant for a disposable GNS3 VM: by default it frees port 53 from systemd-resolved, hands interface management to systemd-networkd, and applies a live firewall. Run it with `--install-only` to skip the live/destructive parts.
+`setup.sh` installs and configures everything (nginx, the Python backend, dnsmasq, nftables, NetworkManager, the config tree, services) and is idempotent. It is meant for a disposable GNS3 VM: by default it frees port 53 from systemd-resolved, hands interface management to NetworkManager, and applies a live firewall. Run it with `--install-only` to skip the live/destructive parts.
 
 Wire GNS3 so the **first NIC is the WAN uplink** (DHCP) and the **second NIC is the LAN** (static `10.0.0.1/24`); `setup.sh` maps logical WAN/LAN onto the first two NICs in order.
 
 ## How it works
 
-Intent lives in CSV files (the single source of truth, tracked by git). A privileged backend daemon compiles ("renders") those CSVs into live service configs (nftables ruleset, dnsmasq.conf, networkd files), validates, then applies. Rendered configs are throwaway build artifacts; they are never tracked.
+Intent lives in CSV files (the single source of truth, tracked by git). A privileged backend daemon compiles ("renders") those CSVs into live service configs (nftables ruleset, dnsmasq.conf, NetworkManager keyfiles), validates, then applies. Rendered configs are throwaway build artifacts; they are never tracked.
 
 ```
 browser / script
@@ -28,10 +28,10 @@ browser / script
  nginx  (www-data, unprivileged: static UI + reverse proxy)
    |  Unix socket /run/izzy/izzy.sock
  backend daemon  (FastAPI, privileged, sole writer of the config tree)
-   |  runs: nft, git, dnsmasq, networkctl
+   |  runs: nft, git, dnsmasq, nmcli
  /etc/izzy/config/   (git-tracked CSV tree = source of truth)
    |  rendered into
- live nft ruleset + dnsmasq.conf + networkd  (build artifacts, untracked)
+ live nft ruleset + dnsmasq.conf + NetworkManager keyfiles  (build artifacts, untracked)
 ```
 
 The security boundary: nginx never runs `nft` and never touches the config tree. The backend daemon is the only thing that can change the firewall. The socket is group `www-data`, mode `0660`, so nginx can connect but holds no privilege.
@@ -57,13 +57,13 @@ if/
   backend/izzy/            FastAPI daemon
     models/                Pydantic schemas + cross-file validators (teaching errors)
     store/                 atomic CSV store + git store
-    renderers/             nft.py, dnsmasq.py, networkd.py (pure: tree in, text out)
+    renderers/             nft.py, dnsmasq.py, networkmanager.py (pure: tree in, text out)
     apply.py               validate -> render -> nft -c -> apply -> commit-confirm timer
     api/v1/                rules, interfaces, dhcp, dns, routes, settings, system, config, auth
     cli.py                 izzy-ctl init / apply (used by setup.sh)
   frontend/                static ENE-styled UI (vanilla JS + vendored Alpine, no build)
   config-defaults/         the shipped default CSV tree (== the `default` git tag)
-  deploy/                  nginx site, systemd unit, tmpfiles, sysctl
+  deploy/                  nginx site, systemd unit, tmpfiles, sysctl, netplan (NM renderer flip)
 ```
 
 ## API
@@ -104,7 +104,7 @@ The first test asserts the default tree compiles to the exact expected nft rules
 ## Image gotchas baked into setup.sh
 
 - systemd-resolved stub listener is turned off (`DNSStubListener=no`) so dnsmasq can own port 53.
-- NetworkManager is handed off to systemd-networkd (skip with `--keep-nm`).
+- systemd-networkd is handed off to NetworkManager via a netplan renderer flip (skip with `--keep-networkd`).
 - `net.ipv4.ip_forward=1` and IPv6 forwarding are persisted via sysctl.
 - The backend unit starts `Before=nginx`, so a 502 cleanly means "backend died", not a firewall problem.
 - The per-boot session secret is generated in `/run/izzy`, so cloned VMs get distinct secrets and a reboot invalidates old cookies.

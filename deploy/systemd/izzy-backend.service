@@ -9,7 +9,7 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-# Runs privileged: it manages nftables, dnsmasq and systemd-networkd. nginx is the
+# Runs privileged: it manages nftables, dnsmasq and NetworkManager. nginx is the
 # unprivileged component - that is the security boundary. The socket is group
 # www-data / mode 0660 so nginx can connect but holds no privilege.
 User=root

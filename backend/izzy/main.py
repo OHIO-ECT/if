@@ -41,7 +41,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Izzy Firewall API",
     version="1.0.0",
-    description="A teaching firewall: CSV intent compiled to live nftables/dnsmasq/networkd.",
+    description="A teaching firewall: CSV intent compiled to live nftables/dnsmasq/NetworkManager.",
     lifespan=lifespan,
 )
 app.include_router(api_router)

@@ -36,7 +36,7 @@ from .models import (
     Settings,
     validate_config,
 )
-from .renderers import render_dnsmasq, render_networkd, render_nft
+from .renderers import render_dnsmasq, render_networkmanager, render_nft
 from .store import CsvStore, GitStore
 
 log = logging.getLogger("izzy.apply")
@@ -60,7 +60,7 @@ class ConfigBundle:
 class Rendered:
     nft: str
     dnsmasq: str
-    networkd: dict[str, str] = field(default_factory=dict)
+    networkmanager: dict[str, str] = field(default_factory=dict)
 
 
 class Engine:
@@ -97,7 +97,7 @@ class Engine:
         return Rendered(
             nft=render_nft(bundle.rules, bundle.interfaces, bundle.settings),
             dnsmasq=render_dnsmasq(bundle.dhcp, bundle.dns, bundle.interfaces),
-            networkd=render_networkd(bundle.interfaces, bundle.routes),
+            networkmanager=render_networkmanager(bundle.interfaces, bundle.routes),
         )
 
     # --- dry-check + live apply --------------------------------------------
@@ -142,11 +142,17 @@ class Engine:
         config.DNSMASQ_CONF_FILE.write_text(rendered.dnsmasq)
         self._run(["systemctl", "restart", "dnsmasq"], "reload dnsmasq", check=False)
 
-        # systemd-networkd - write .network files then reload + reconfigure.
-        config.NETWORKD_DIR.mkdir(parents=True, exist_ok=True)
-        for name, content in rendered.networkd.items():
-            (config.NETWORKD_DIR / name).write_text(content)
-        self._run(["networkctl", "reload"], "reload networkd", check=False)
+        # NetworkManager - write keyfile profiles (mode 0600; NM ignores a
+        # world-readable keyfile), reload them, then activate each connection.
+        config.NM_CONN_DIR.mkdir(parents=True, exist_ok=True)
+        for name, content in rendered.networkmanager.items():
+            path = config.NM_CONN_DIR / name
+            path.write_text(content)
+            path.chmod(0o600)
+        self._run(["nmcli", "connection", "reload"], "reload NetworkManager", check=False)
+        for name in rendered.networkmanager:
+            conn_id = name[: -len(".nmconnection")]
+            self._run(["nmcli", "connection", "up", conn_id], f"activate {conn_id}", check=False)
 
     def _run(self, cmd: list[str], what: str, check: bool = True) -> None:
         try:

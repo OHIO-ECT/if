@@ -3,7 +3,7 @@
 Every path is overridable by an environment variable so the whole daemon can run
 unprivileged against a temp tree during development and testing. In particular
 ``IZZY_APPLY=off`` short-circuits the live-apply steps (nft -f / dnsmasq reload /
-networkctl) so the validate -> render -> ``nft -c`` pipeline can be exercised on a
+nmcli) so the validate -> render -> ``nft -c`` pipeline can be exercised on a
 machine where touching the real firewall would be dangerous.
 """
 
@@ -37,7 +37,7 @@ PENDING_CONFIRM_FILE: Path = RUN_DIR / "pending-confirm.json"
 RENDER_DIR: Path = _path("IZZY_RENDER_DIR", str(VAR_DIR / "rendered"))
 NFT_RULESET_FILE: Path = RENDER_DIR / "izzy.nft"
 DNSMASQ_CONF_FILE: Path = _path("IZZY_DNSMASQ_CONF", "/etc/dnsmasq.d/izzy.conf")
-NETWORKD_DIR: Path = _path("IZZY_NETWORKD_DIR", "/etc/systemd/network")
+NM_CONN_DIR: Path = _path("IZZY_NM_CONN_DIR", "/etc/NetworkManager/system-connections")
 
 # --- Behaviour flags --------------------------------------------------------
 # IZZY_APPLY=off  -> render + dry-check only, never touch live services.
