@@ -1,0 +1,337 @@
+// Izzy Firewall UI - Alpine component. Exposes window.izzyApp for x-data.
+import { api } from "./api.js";
+
+function izzyApp() {
+  return {
+    ready: false,
+    authed: false,
+    user: "",
+    loginUser: "itsclass",
+    loginPass: "",
+    loginError: "",
+
+    view: "rules",
+    rules: [],
+    counters: {},
+    interfaces: [],
+    settings: { ipv6_enabled: false, commit_confirm_timeout: 120 },
+    activeIface: "all",
+
+    cfg: { dirty: false, pending_confirm: null, deadline: null, version: "", apply_live: true },
+    countdown: 0,
+    _ctrTimer: null,
+    _cdTimer: null,
+
+    ruleset: { rendered: "", live: null },
+    logs: [],
+    conntrack: { available: false, entries: [] },
+    history: [],
+    diffText: "",
+    observeTab: "ruleset",
+
+    dhcp: [],
+    dns: [],
+    routes: [],
+
+    showModal: false,
+    editing: null,
+    form: {},
+    formError: "",
+
+    toastMsg: null,
+    toastErr: false,
+
+    // ---- lifecycle ----
+    async init() {
+      try {
+        const me = await api.me();
+        this.user = me.user;
+        this.authed = true;
+        await this.loadAll();
+        this.startPolls();
+      } catch (e) {
+        this.authed = false;
+      } finally {
+        this.ready = true;
+      }
+    },
+
+    async doLogin() {
+      this.loginError = "";
+      try {
+        const r = await api.login(this.loginUser, this.loginPass);
+        this.user = r.user;
+        this.authed = true;
+        this.loginPass = "";
+        await this.loadAll();
+        this.startPolls();
+      } catch (e) {
+        this.loginError = typeof e.detail === "string" ? e.detail : "Login failed";
+      }
+    },
+
+    async logout() {
+      this.stopPolls();
+      await api.logout().catch(() => {});
+      this.authed = false;
+    },
+
+    async loadAll() {
+      const [rules, ifaces, settings] = await Promise.all([
+        api.rules(), api.interfaces(), api.settings(),
+      ]);
+      this.rules = rules;
+      this.interfaces = ifaces;
+      this.settings = settings;
+      await this.refreshStatus();
+      await this.refreshCounters();
+    },
+
+    startPolls() {
+      this.stopPolls();
+      this._ctrTimer = setInterval(() => this.refreshCounters(), 3000);
+      this._cdTimer = setInterval(() => this.tickCountdown(), 1000);
+    },
+    stopPolls() {
+      clearInterval(this._ctrTimer);
+      clearInterval(this._cdTimer);
+    },
+
+    async refreshCounters() {
+      if (!this.authed) return;
+      try { this.counters = await api.counters(); } catch (e) {}
+    },
+
+    async refreshStatus() {
+      try { this.cfg = await api.configStatus(); } catch (e) {}
+      if (this.cfg.pending_confirm) this.tickCountdown();
+    },
+
+    tickCountdown() {
+      if (this.cfg.deadline) {
+        const left = Math.max(0, Math.round(this.cfg.deadline - Date.now() / 1000));
+        this.countdown = left;
+        if (left === 0 && this.cfg.pending_confirm) {
+          // server auto-reverted
+          this.cfg.pending_confirm = null;
+          this.toast("Commit-confirm expired - changes auto-reverted.", true);
+          this.loadAll();
+        }
+      } else {
+        this.countdown = 0;
+      }
+    },
+
+    // ---- rules helpers ----
+    get ifaceTabs() {
+      return this.interfaces.filter((i) => i.enabled);
+    },
+    zoneClass(name) {
+      const n = (name || "").toUpperCase();
+      if (n === "WAN") return "wan";
+      if (n === "LAN") return "lan";
+      if (n === "ALL") return "all";
+      return "opt";
+    },
+    get visibleRules() {
+      if (this.activeIface === "all") return this.rules;
+      // a specific interface view: that interface's rules + the shared Default Deny
+      return this.rules.filter((r) => r.interface === this.activeIface || r.locked);
+    },
+    counterFor(id) {
+      const c = this.counters[id];
+      if (!c) return "-";
+      return `${c.packets} pkts · ${this.humanBytes(c.bytes)}`;
+    },
+    humanBytes(b) {
+      if (b < 1024) return b + " B";
+      if (b < 1048576) return (b / 1024).toFixed(1) + " KB";
+      return (b / 1048576).toFixed(1) + " MB";
+    },
+    matchSummary(r) {
+      const parts = [];
+      if (r.source) parts.push("from " + r.source);
+      if (r.destination) parts.push("to " + r.destination);
+      if (r.protocol) parts.push(r.protocol + (r.dest_port ? ":" + r.dest_port : ""));
+      if (r.state) parts.push("state " + r.state);
+      return parts.length ? parts.join(" ") : "any";
+    },
+
+    async mutated() {
+      await this.loadRules();
+      await this.refreshStatus();
+      await this.refreshCounters();
+    },
+    async loadRules() {
+      this.rules = await api.rules();
+    },
+
+    async toggleEnabled(r) {
+      if (r.locked) return;
+      await this.guard(() => api.updateRule(r.id, { enabled: !r.enabled }));
+    },
+    async toggleLog(r) {
+      await this.guard(() => api.updateRule(r.id, { log: !r.log }));
+    },
+    async setAction(r, action) {
+      await this.guard(() => api.updateRule(r.id, { action }));
+    },
+    async move(r, direction) {
+      if (r.locked) return;
+      await this.guard(() => api.moveRule(r.id, { direction }));
+    },
+    async removeRule(r) {
+      if (r.locked) return;
+      if (!confirm(`Delete rule ${r.id} (${r.description || "no description"})?`)) return;
+      await this.guard(() => api.deleteRule(r.id));
+    },
+
+    async guard(fn) {
+      try {
+        await fn();
+        await this.mutated();
+      } catch (e) {
+        this.toast(this.errText(e), true);
+      }
+    },
+    errText(e) {
+      return typeof e.detail === "string" ? e.detail : JSON.stringify(e.detail || e);
+    },
+
+    // ---- modal add/edit ----
+    openAdd() {
+      const iface = this.activeIface !== "all" ? this.activeIface
+        : (this.ifaceTabs[0] ? this.ifaceTabs[0].name : "LAN");
+      this.editing = null;
+      this.formError = "";
+      this.form = {
+        interface: iface, family: "ipv4", action: "accept",
+        source: "", destination: "", protocol: "", dest_port: "",
+        state: "", enabled: true, log: false, description: "",
+      };
+      this.showModal = true;
+    },
+    openEdit(r) {
+      this.editing = r;
+      this.formError = "";
+      this.form = { ...r };
+      this.showModal = true;
+    },
+    async saveRule() {
+      this.formError = "";
+      const f = this.form;
+      const payload = {
+        interface: f.interface, family: f.family, action: f.action,
+        source: f.source || "", destination: f.destination || "",
+        protocol: f.protocol || "", dest_port: f.dest_port || "",
+        state: f.state || "", enabled: !!f.enabled, log: !!f.log,
+        description: f.description || "",
+      };
+      try {
+        if (this.editing) await api.updateRule(this.editing.id, payload);
+        else await api.createRule(payload);
+        this.showModal = false;
+        await this.mutated();
+      } catch (e) {
+        this.formError = this.errText(e);
+      }
+    },
+
+    // ---- lifecycle verbs ----
+    async applyChanges(confirm) {
+      try {
+        const r = await api.apply("Apply changes from UI", !!confirm);
+        if (r.pending_confirm) {
+          this.toast("Applied with commit-confirm - confirm before the timer expires.");
+        } else {
+          this.toast("Changes applied.");
+        }
+        await this.refreshStatus();
+        await this.refreshCounters();
+      } catch (e) {
+        this.toast(this.errText(e), true);
+      }
+    },
+    async confirmChanges() {
+      try { await api.confirm(); this.toast("Change confirmed."); }
+      catch (e) { this.toast(this.errText(e), true); }
+      await this.refreshStatus();
+    },
+    async discardChanges() {
+      if (!confirm("Discard all staged (unapplied) changes?")) return;
+      await api.discard().catch((e) => this.toast(this.errText(e), true));
+      await this.loadAll();
+      this.toast("Staged changes discarded.");
+    },
+    async resetDefaults() {
+      if (!confirm("Reset the box to the brand-new-router defaults? History will be wiped.")) return;
+      try { await api.reset(); await this.loadAll(); this.toast("Reset to defaults."); }
+      catch (e) { this.toast(this.errText(e), true); }
+    },
+    exportConfig() { window.location = api.exportUrl(); },
+    async importConfig(ev) {
+      const file = ev.target.files[0];
+      if (!file) return;
+      try { await api.importConfig(file); await this.loadAll(); this.toast("Config imported & applied."); }
+      catch (e) { this.toast(this.errText(e), true); }
+      ev.target.value = "";
+    },
+
+    // ---- observability ----
+    async loadObserve() {
+      try {
+        if (this.observeTab === "ruleset") this.ruleset = await api.ruleset();
+        else if (this.observeTab === "logs") this.logs = (await api.logs()).lines || [];
+        else if (this.observeTab === "conntrack") this.conntrack = await api.conntrack();
+        else if (this.observeTab === "history") this.history = await api.history();
+        else if (this.observeTab === "diff") this.diffText = (await api.diff()).diff || "";
+      } catch (e) { this.toast(this.errText(e), true); }
+    },
+    setObserveTab(t) { this.observeTab = t; this.loadObserve(); },
+    async rollbackTo(hash, short) {
+      if (!confirm("Roll back to " + (short || hash) + "? This re-renders and reapplies.")) return;
+      try { await api.rollback(hash); await this.loadAll(); this.toast("Rolled back."); }
+      catch (e) { this.toast(this.errText(e), true); }
+    },
+
+    // ---- settings ----
+    async setIpv6(val) {
+      try { this.settings = await api.patchSettings({ ipv6_enabled: val }); await this.loadRules(); }
+      catch (e) { this.toast(this.errText(e), true); }
+    },
+    async saveTimeout() {
+      try { this.settings = await api.patchSettings({ commit_confirm_timeout: parseInt(this.settings.commit_confirm_timeout) }); this.toast("Saved."); }
+      catch (e) { this.toast(this.errText(e), true); }
+    },
+
+    // ---- resource editors (interfaces/dhcp/dns/routes) ----
+    async loadResource(kind) {
+      this[kind] = await api[kind]();
+    },
+    addRow(kind, template) { this[kind].push({ ...template }); },
+    removeRow(kind, idx) { this[kind].splice(idx, 1); },
+    async saveResource(kind) {
+      const put = { interfaces: api.putInterfaces, dhcp: api.putDhcp, dns: api.putDns, routes: api.putRoutes }[kind];
+      try { this[kind] = await put(this[kind]); this.toast(kind + " saved (staged)."); await this.refreshStatus(); }
+      catch (e) { this.toast(this.errText(e), true); }
+    },
+
+    setView(v) {
+      this.view = v;
+      if (v === "observe") this.loadObserve();
+      if (v === "interfaces") this.loadResource("interfaces");
+      if (v === "dhcp") this.loadResource("dhcp");
+      if (v === "dns") this.loadResource("dns");
+      if (v === "routes") this.loadResource("routes");
+    },
+
+    toast(msg, err = false) {
+      this.toastMsg = msg;
+      this.toastErr = err;
+      clearTimeout(this._toastTimer);
+      this._toastTimer = setTimeout(() => { this.toastMsg = null; }, 4000);
+    },
+  };
+}
+
+window.izzyApp = izzyApp;

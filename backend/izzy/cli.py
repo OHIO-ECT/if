@@ -1,0 +1,41 @@
+"""Small CLI used by setup.sh: initialise the config tree and apply it once.
+
+    izzy-ctl init    # ensure /etc/izzy/config is a git repo seeded + tagged 'default'
+    izzy-ctl apply   # validate -> render -> apply the current tree to live services
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+
+from .apply import ApplyError
+from .models import ConfigValidationError
+from .store import GitStore
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="izzy-ctl")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("init", help="initialise the git config tree")
+    sub.add_parser("apply", help="render + apply the current tree to live services")
+    args = parser.parse_args(argv)
+
+    GitStore().init_if_needed()
+    if args.cmd == "init":
+        print("Izzy config tree initialised and tagged 'default'.")
+        return 0
+    if args.cmd == "apply":
+        from .apply import get_engine
+        try:
+            get_engine().reapply_from_tree()
+        except (ConfigValidationError, ApplyError) as e:
+            print(f"apply failed: {e}", file=sys.stderr)
+            return 1
+        print("Applied config tree to live services.")
+        return 0
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

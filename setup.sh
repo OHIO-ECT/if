@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+#
+# Izzy Firewall (IF) - fresh-VM provisioner.
+#
+#   git clone https://github.com/OHIO-ECT/if.git ~/if
+#   cd ~/if && sudo ./setup.sh
+#
+# Installs and configures everything a brand-new Ubuntu 24.04 GNS3 VM needs to be
+# a working teaching firewall. Idempotent - safe to re-run.
+#
+# Flags:
+#   --install-only   install + configure, but do NOT apply the firewall live or
+#                    touch networking (use on a box you don't want to reconfigure).
+#   --keep-nm        leave NetworkManager managing interfaces (skip the networkd flip).
+#   --yes            skip the "this reconfigures the box" confirmation prompt.
+#
+# WARNING: by default this flips interface management to systemd-networkd, frees
+# port 53 from systemd-resolved, and applies a live nftables ruleset. That is the
+# point on a disposable VM, but it will drop a live SSH session on a desktop. Do
+# not run it on a machine you can't reach via console.
+
+set -euo pipefail
+
+# ---- config ----------------------------------------------------------------
+APP_DIR=/opt/izzy/app
+VENV_DIR=/opt/izzy/venv
+CONFIG_DIR=/etc/izzy/config
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+INSTALL_ONLY=0
+KEEP_NM=0
+ASSUME_YES=0
+for arg in "$@"; do
+  case "$arg" in
+    --install-only) INSTALL_ONLY=1 ;;
+    --keep-nm) KEEP_NM=1 ;;
+    --yes|-y) ASSUME_YES=1 ;;
+    *) echo "unknown flag: $arg" >&2; exit 2 ;;
+  esac
+done
+
+log()  { printf '\033[0;32m[izzy]\033[0m %s\n' "$*"; }
+warn() { printf '\033[0;33m[izzy]\033[0m %s\n' "$*"; }
+die()  { printf '\033[0;31m[izzy] %s\033[0m\n' "$*" >&2; exit 1; }
+
+# ---- preflight -------------------------------------------------------------
+[ "$(id -u)" -eq 0 ] || die "run as root: sudo ./setup.sh"
+. /etc/os-release 2>/dev/null || true
+[ "${ID:-}" = "ubuntu" ] || warn "expected Ubuntu (found ${ID:-unknown}); continuing anyway."
+
+if [ "$ASSUME_YES" -eq 0 ] && [ "$INSTALL_ONLY" -eq 0 ]; then
+  warn "This will reconfigure networking (networkd), free port 53, and apply a live firewall."
+  warn "Intended for a fresh GNS3 VM. Re-run with --install-only to skip the live changes."
+  read -r -p "Continue? [y/N] " ans
+  [ "${ans,,}" = "y" ] || die "aborted."
+fi
+
+# ---- 1. packages -----------------------------------------------------------
+log "Installing packages..."
+export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get install -y -qq \
+  nginx python3-venv python3-pip conntrack dnsmasq nftables git curl ca-certificates \
+  >/dev/null
+log "Packages installed."
+
+# ---- 2. systemd-resolved stub off (frees :53 for dnsmasq) ------------------
+log "Disabling systemd-resolved stub listener (port 53)..."
+mkdir -p /etc/systemd/resolved.conf.d
+cat > /etc/systemd/resolved.conf.d/izzy.conf <<'EOF'
+[Resolve]
+DNSStubListener=no
+EOF
+systemctl restart systemd-resolved || warn "could not restart systemd-resolved"
+
+# ---- 3. kernel forwarding --------------------------------------------------
+log "Enabling IP forwarding..."
+install -m0644 "$SCRIPT_DIR/deploy/sysctl.d/99-izzy-forward.conf" /etc/sysctl.d/99-izzy-forward.conf
+sysctl --system >/dev/null
+
+# ---- 4. install app + venv -------------------------------------------------
+log "Installing application to $APP_DIR..."
+mkdir -p "$APP_DIR"
+# copy the repo (excluding the source .git) to a stable system path
+tar -C "$SCRIPT_DIR" --exclude=.git --exclude='__pycache__' -cf - . | tar -C "$APP_DIR" -xf -
+
+log "Creating Python venv + installing backend (this pulls FastAPI/uvicorn/pydantic)..."
+python3 -m venv "$VENV_DIR"
+"$VENV_DIR/bin/pip" install -q --upgrade pip >/dev/null
+"$VENV_DIR/bin/pip" install -q "$APP_DIR/backend" >/dev/null
+log "Backend installed."
+
+# ---- 5. seed the config tree (positional interface convention) -------------
+log "Seeding config tree at $CONFIG_DIR..."
+mkdir -p "$CONFIG_DIR"
+if [ ! -f "$CONFIG_DIR/rules.csv" ]; then
+  cp "$APP_DIR"/config-defaults/* "$CONFIG_DIR"/
+
+  # Map logical WAN/LAN onto the first two real NICs (sorted), per the
+  # fixed positional convention. Wire GNS3 in that order.
+  mapfile -t NICS < <(ls /sys/class/net | grep -E '^(en|eth)' | sort)
+  WAN_DEV="${NICS[0]:-ens3}"
+  LAN_DEV="${NICS[1]:-ens4}"
+  log "Interface map: WAN -> ${WAN_DEV} (dhcp), LAN -> ${LAN_DEV} (10.0.0.1/24)"
+  sed -i "s/,ens3,/,${WAN_DEV},/" "$CONFIG_DIR/interfaces.csv"
+  sed -i "s/,ens4,/,${LAN_DEV},/" "$CONFIG_DIR/interfaces.csv"
+else
+  log "Config tree already present - leaving it untouched."
+fi
+
+# ---- 6. runtime dirs -------------------------------------------------------
+log "Creating runtime directories..."
+install -m0644 "$SCRIPT_DIR/deploy/tmpfiles.d/izzy.conf" /etc/tmpfiles.d/izzy.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/izzy.conf || true
+
+# ---- 7. service units ------------------------------------------------------
+log "Installing systemd unit + nginx site..."
+install -m0644 "$SCRIPT_DIR/deploy/systemd/izzy-backend.service" /etc/systemd/system/izzy-backend.service
+install -m0644 "$SCRIPT_DIR/deploy/nginx/izzy.conf" /etc/nginx/sites-available/izzy.conf
+ln -sf /etc/nginx/sites-available/izzy.conf /etc/nginx/sites-enabled/izzy.conf
+rm -f /etc/nginx/sites-enabled/default
+systemctl daemon-reload
+
+# ---- 8. init the git config tree + tag default -----------------------------
+log "Initialising git config tree..."
+IZZY_CONFIG_DIR="$CONFIG_DIR" IZZY_CONFIG_DEFAULTS="$APP_DIR/config-defaults" \
+  IZZY_VAR_DIR=/var/lib/izzy IZZY_RUN_DIR=/run/izzy \
+  "$VENV_DIR/bin/izzy-ctl" init
+
+# ---- 9. networking + live apply --------------------------------------------
+if [ "$INSTALL_ONLY" -eq 0 ]; then
+  log "Enabling systemd-networkd / systemd-resolved..."
+  systemctl enable --now systemd-networkd >/dev/null 2>&1 || true
+  systemctl enable --now systemd-resolved >/dev/null 2>&1 || true
+
+  log "Applying the firewall + services (render -> nft -> dnsmasq -> networkd)..."
+  IZZY_CONFIG_DIR="$CONFIG_DIR" IZZY_CONFIG_DEFAULTS="$APP_DIR/config-defaults" \
+    IZZY_VAR_DIR=/var/lib/izzy IZZY_RUN_DIR=/run/izzy IZZY_APPLY=on \
+    "$VENV_DIR/bin/izzy-ctl" apply || warn "live apply reported a problem (see output above)"
+
+  if [ "$KEEP_NM" -eq 0 ] && systemctl list-unit-files | grep -q '^NetworkManager.service'; then
+    log "Handing interface management to systemd-networkd (disabling NetworkManager)..."
+    systemctl disable --now NetworkManager >/dev/null 2>&1 || warn "could not disable NetworkManager"
+  fi
+else
+  warn "--install-only: skipping live firewall apply and the networkd flip."
+fi
+
+# ---- 10. start services ----------------------------------------------------
+log "Starting services..."
+systemctl enable --now izzy-backend >/dev/null
+sleep 1
+systemctl restart nginx
+
+# ---- done ------------------------------------------------------------------
+IP=$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4}' | cut -d/ -f1 | head -1)
+log "Done."
+echo
+echo "  Izzy Firewall is up."
+echo "    Web UI : http://${IP:-<box-ip>}/"
+echo "    API    : http://${IP:-<box-ip>}/api/v1   (Swagger at /docs)"
+echo "    Login  : itsclass / class115#"
+echo
+echo "    Backend:  systemctl status izzy-backend"
+echo "    Logs:     journalctl -u izzy-backend -f"

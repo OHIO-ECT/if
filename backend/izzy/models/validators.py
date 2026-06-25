@@ -31,7 +31,7 @@ def validate_ruleset(
     deny = locked[0]
     if rules[-1].id != deny.id:
         raise ConfigValidationError(
-            "the Default Deny must be the very last rule — nothing may sit below it, "
+            "the Default Deny must be the very last rule - nothing may sit below it, "
             "or that traffic could never be reached."
         )
     if deny.interface != "any" or deny.family != "any":

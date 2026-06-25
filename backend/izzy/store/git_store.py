@@ -2,7 +2,7 @@
 
 The config tree at ``/etc/izzy/config`` is its own git repo (separate from the
 source repo). Git is the engine for commit-confirm, rollback, savepoints, and
-export/import — students never see it; they see VyOS-style verbs.
+export/import - students never see it; they see VyOS-style verbs.
 
 Hard invariant enforced by design: this class deliberately does NOT expose a bare
 ``checkout`` to API code. Restores go through ``reset_to`` here, and every API
@@ -144,18 +144,17 @@ class GitStore:
 
     # --- export / import ----------------------------------------------------
     def archive_zip(self, out_path: Path, ref: str = "HEAD") -> Path:
+        # git archive writes binary (zip) to stdout, so run it in binary mode -
+        # never through the text-mode _git helper.
         out_path = Path(out_path)
-        proc = self._git("archive", "--format=zip", ref)
-        # git archive writes binary to stdout; capture_output gave us text, so
-        # re-run in binary mode for the actual bytes.
-        binproc = subprocess.run(
+        proc = subprocess.run(
             ["git", *_GIT_IDENTITY, "archive", "--format=zip", ref],
             cwd=self.dir,
             capture_output=True,
         )
-        if binproc.returncode != 0:
-            raise GitError(f"git archive failed: {binproc.stderr.decode().strip()}")
-        out_path.write_bytes(binproc.stdout)
+        if proc.returncode != 0:
+            raise GitError(f"git archive failed: {proc.stderr.decode().strip()}")
+        out_path.write_bytes(proc.stdout)
         return out_path
 
     def import_zip(self, zip_path: Path) -> None:

@@ -134,15 +134,15 @@ class Engine:
             log.info("IZZY_APPLY off; rendered artifacts written, live apply skipped.")
             return
 
-        # nftables — atomic replace of our table.
+        # nftables - atomic replace of our table.
         self._run(["nft", "-f", str(config.NFT_RULESET_FILE)], "apply nftables ruleset")
 
-        # dnsmasq — render conf then restart (DHCP config needs a restart).
+        # dnsmasq - render conf then restart (DHCP config needs a restart).
         config.DNSMASQ_CONF_FILE.parent.mkdir(parents=True, exist_ok=True)
         config.DNSMASQ_CONF_FILE.write_text(rendered.dnsmasq)
         self._run(["systemctl", "restart", "dnsmasq"], "reload dnsmasq", check=False)
 
-        # systemd-networkd — write .network files then reload + reconfigure.
+        # systemd-networkd - write .network files then reload + reconfigure.
         config.NETWORKD_DIR.mkdir(parents=True, exist_ok=True)
         for name, content in rendered.networkd.items():
             (config.NETWORKD_DIR / name).write_text(content)

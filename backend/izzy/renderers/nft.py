@@ -2,15 +2,15 @@
 
 Two chains in `table inet izzy`:
 
-* `forward` — the only chain student rules touch. First-match, top-to-bottom, in
+* `forward` - the only chain student rules touch. First-match, top-to-bottom, in
   exact CSV row order. Policy `accept` is a failsafe so a bad compile degrades open;
   the visible Default Deny does the real blocking.
-* `input` — the always-on management allow (NOT from rules.csv). Management is
+* `input` - the always-on management allow (NOT from rules.csv). Management is
   permitted on every IF interface, so a student structurally cannot firewall off
   the UI no matter what forward rule they write.
 
 Every rule carries a `counter` (live hit count, surfaced next to its row) and a
-`comment "<rule-id>"` — the stable key the counter read-back maps back to, since
+`comment "<rule-id>"` - the stable key the counter read-back maps back to, since
 nft handles are reassigned on every reload but our comment is not.
 """
 
@@ -87,7 +87,7 @@ def render_nft(
     lines: list[str] = []
     lines.append(f"table {NFT_FAMILY} {NFT_TABLE} {{")
 
-    # forward chain — student rules
+    # forward chain - student rules
     lines.append(f"{TAB}chain forward {{")
     lines.append(f"{TAB}{TAB}type filter hook forward priority 0; policy accept;")
     for rule in rules:
@@ -98,7 +98,7 @@ def render_nft(
     lines.append(f"{TAB}}}")
     lines.append("")
 
-    # input chain — rendered management allow (anti-lockout), not from rules.csv
+    # input chain - rendered management allow (anti-lockout), not from rules.csv
     lines.append(f"{TAB}chain input {{")
     lines.append(f"{TAB}{TAB}type filter hook input priority 0; policy accept;")
     lines.append(f'{TAB}{TAB}iif "lo" accept')

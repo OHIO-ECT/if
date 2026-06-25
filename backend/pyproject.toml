@@ -1,7 +1,7 @@
 [project]
 name = "izzy"
 version = "1.0.0"
-description = "Izzy Firewall (IF) backend daemon — a teaching firewall for networking labs"
+description = "Izzy Firewall (IF) backend daemon - a teaching firewall for networking labs"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.110",
@@ -18,6 +18,7 @@ dev = [
 
 [project.scripts]
 izzy-backend = "izzy.main:run"
+izzy-ctl = "izzy.cli:main"
 
 [build-system]
 requires = ["setuptools>=68"]

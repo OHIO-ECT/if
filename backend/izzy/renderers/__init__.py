@@ -1,6 +1,6 @@
 """Pure renderers: config tree (in) -> service config text (out), no side effects.
 
-Purity is deliberate — it makes the compiled output golden-file testable and keeps
+Purity is deliberate - it makes the compiled output golden-file testable and keeps
 the "intent is CSV, implementation is rendered" boundary crisp.
 """
 

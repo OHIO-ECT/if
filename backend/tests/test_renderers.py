@@ -1,0 +1,86 @@
+"""Golden-file tests for the pure renderers."""
+
+from izzy import config
+from izzy.models import Interface, Rule, Settings
+from izzy.renderers import render_dnsmasq, render_networkd, render_nft
+from izzy.store import CsvStore
+
+
+def _defaults() -> CsvStore:
+    return CsvStore(config_dir=config.CONFIG_DEFAULTS_DIR)
+
+
+def test_nft_golden_default_tree():
+    s = _defaults()
+    out = render_nft(s.load_rules(), s.load_interfaces(), s.load_settings())
+    expected = (
+        "table inet izzy {\n"
+        "\tchain forward {\n"
+        "\t\ttype filter hook forward priority 0; policy accept;\n"
+        '\t\tiifname "ens3" meta nfproto ipv4 counter accept comment "r-0001"  # Allow All\n'
+        '\t\tiifname "ens4" meta nfproto ipv4 counter accept comment "r-0002"  # Allow All\n'
+        '\t\tcounter drop comment "r-0099"  # Default Deny\n'
+        "\t}\n"
+        "\n"
+        "\tchain input {\n"
+        "\t\ttype filter hook input priority 0; policy accept;\n"
+        '\t\tiif "lo" accept\n'
+        "\t\tct state established,related accept\n"
+        '\t\tiifname "ens3" accept comment "mgmt"\n'
+        '\t\tiifname "ens4" accept comment "mgmt"\n'
+        "\t}\n"
+        "}\n"
+    )
+    assert out == expected
+
+
+def test_nft_complex_rule_tokens():
+    ifaces = [Interface(name="LAN", device="ens4", ipv4_address="10.0.0.1/24")]
+    rules = [
+        Rule(id="r-1", interface="LAN", family="ipv4", action="drop",
+             source="10.0.0.0/24", protocol="tcp", dest_port="22,80,443",
+             state="new", log=True, description="block"),
+        Rule(id="r-0099", interface="any", family="any", action="drop", locked=True,
+             description="Default Deny"),
+    ]
+    out = render_nft(rules, ifaces, Settings())
+    line = [ln for ln in out.splitlines() if 'comment "r-1"' in ln][0]
+    assert 'iifname "ens4"' in line
+    assert "meta nfproto ipv4" in line
+    assert "ip saddr 10.0.0.0/24" in line
+    assert "tcp dport { 22, 80, 443 }" in line
+    assert "ct state new" in line
+    assert 'log prefix "IZZY:r-1:"' in line
+    # counter is emitted before the verdict (log sits between when enabled)
+    assert "counter" in line and 'drop comment "r-1"' in line
+    assert line.index("counter") < line.index("drop comment")
+
+
+def test_nft_disabled_rules_omitted():
+    ifaces = [Interface(name="LAN", device="ens4", ipv4_address="10.0.0.1/24")]
+    rules = [
+        Rule(id="r-1", interface="LAN", action="accept", enabled=False),
+        Rule(id="r-0099", interface="any", family="any", action="drop", locked=True),
+    ]
+    out = render_nft(rules, ifaces, Settings())
+    assert 'comment "r-1"' not in out
+
+
+def test_dnsmasq_render():
+    s = _defaults()
+    out = render_dnsmasq(s.load_dhcp(), s.load_dns(), s.load_interfaces())
+    assert "dhcp-range=set:lan0,10.0.0.100,10.0.0.200,12h" in out
+    assert "dhcp-option=tag:lan0,option:router,10.0.0.1" in out
+    assert "server=1.1.1.1" in out
+    assert "address=/server.lab/10.0.0.5" in out
+    assert "interface=ens4" in out
+
+
+def test_networkd_render():
+    s = _defaults()
+    files = render_networkd(s.load_interfaces(), s.load_routes())
+    assert "10-izzy-wan.network" in files
+    assert "10-izzy-lan.network" in files
+    assert "DHCP=ipv4" in files["10-izzy-wan.network"]
+    assert "Address=10.0.0.1/24" in files["10-izzy-lan.network"]
+    assert "Name=ens3" in files["10-izzy-wan.network"]

@@ -1,0 +1,35 @@
+[Unit]
+Description=Izzy Firewall backend daemon (FastAPI, sole writer of the config tree)
+Documentation=https://github.com/OHIO-ECT/if
+# Socket must exist before nginx starts; a 502 from nginx then cleanly means
+# "backend died", not a firewall problem.
+Before=nginx.service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# Runs privileged: it manages nftables, dnsmasq and systemd-networkd. nginx is the
+# unprivileged component - that is the security boundary. The socket is group
+# www-data / mode 0660 so nginx can connect but holds no privilege.
+User=root
+RuntimeDirectory=izzy
+RuntimeDirectoryMode=0750
+StateDirectory=izzy
+WorkingDirectory=/opt/izzy/app/backend
+
+Environment=IZZY_CONFIG_DIR=/etc/izzy/config
+Environment=IZZY_CONFIG_DEFAULTS=/opt/izzy/app/config-defaults
+Environment=IZZY_RUN_DIR=/run/izzy
+Environment=IZZY_VAR_DIR=/var/lib/izzy
+Environment=IZZY_APPLY=on
+
+# Generate the per-boot session secret if absent (cloned VMs get distinct secrets).
+ExecStartPre=/bin/sh -c 'test -s /run/izzy/session.secret || { head -c 32 /dev/urandom > /run/izzy/session.secret && chmod 600 /run/izzy/session.secret; }'
+ExecStart=/opt/izzy/venv/bin/python -m izzy.main
+
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

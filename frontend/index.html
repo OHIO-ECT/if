@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Izzy Firewall (IF)</title>
+  <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🦔</text></svg>" />
+</head>
+<body x-data="izzyApp()" x-init="init()" x-cloak>
+
+  <!-- ================= LOGIN ================= -->
+  <div class="login-wrap" x-show="ready && !authed">
+    <form class="login-card" @submit.prevent="doLogin()">
+      <h2>🦔 Izzy Firewall</h2>
+      <p>A router that can say no.</p>
+      <div class="field"><label>Username</label><input x-model="loginUser" autocomplete="username" /></div>
+      <div class="field"><label>Password</label><input type="password" x-model="loginPass" autocomplete="current-password" /></div>
+      <button class="btn primary" style="width:100%" type="submit">Sign in</button>
+      <div class="err" x-show="loginError" x-text="loginError"></div>
+    </form>
+  </div>
+
+  <!-- ================= APP ================= -->
+  <template x-if="ready && authed">
+  <div>
+    <!-- topbar -->
+    <div class="topbar">
+      <div class="brand">
+        <span class="logo">🦔</span>
+        <h1>Izzy Firewall</h1>
+        <span class="badge">IF</span>
+      </div>
+      <span class="badge" x-show="!cfg.apply_live" style="color:var(--warn);border-color:var(--warn)">dev / no-apply</span>
+      <div class="spacer"></div>
+      <span class="who">config v<span x-text="cfg.version"></span> · <span x-text="user"></span></span>
+      <button class="btn sm ghost" @click="logout()">Sign out</button>
+    </div>
+
+    <div class="layout">
+      <!-- sidebar -->
+      <nav class="sidebar">
+        <div class="heading">Firewall</div>
+        <button class="navcard" :class="{active: view==='rules'}" @click="setView('rules')">
+          <span>Rules <small>forward chain</small></span><span class="ic">🛡️</span>
+        </button>
+        <button class="navcard" :class="{active: view==='observe'}" @click="setView('observe')">
+          <span>Observe <small>counters · logs · state</small></span><span class="ic">📊</span>
+        </button>
+        <div class="heading">Network</div>
+        <button class="navcard" :class="{active: view==='interfaces'}" @click="setView('interfaces')">
+          <span>Interfaces <small>name → device</small></span><span class="ic">🔌</span>
+        </button>
+        <button class="navcard" :class="{active: view==='dhcp'}" @click="setView('dhcp')">
+          <span>DHCP <small>dnsmasq scopes</small></span><span class="ic">📡</span>
+        </button>
+        <button class="navcard" :class="{active: view==='dns'}" @click="setView('dns')">
+          <span>DNS <small>upstreams · hosts</small></span><span class="ic">🌐</span>
+        </button>
+        <button class="navcard" :class="{active: view==='routes'}" @click="setView('routes')">
+          <span>Routes <small>static</small></span><span class="ic">🧭</span>
+        </button>
+        <div class="heading">System</div>
+        <button class="navcard" :class="{active: view==='settings'}" @click="setView('settings')">
+          <span>Settings <small>IPv6 · lifecycle</small></span><span class="ic">⚙️</span>
+        </button>
+      </nav>
+
+      <!-- main -->
+      <main class="main">
+
+        <!-- ===== RULES ===== -->
+        <div x-show="view==='rules'">
+          <h2 class="section-title">Forward rules</h2>
+          <p class="section-sub">First match, top to bottom. Row order is evaluation order.</p>
+          <div class="banner">🔒 Management access to IF (web UI &amp; SSH) is always permitted on every interface - you cannot firewall yourself out.</div>
+
+          <div class="tabs">
+            <button class="tab all" :class="{active: activeIface==='all'}" @click="activeIface='all'">All</button>
+            <template x-for="i in ifaceTabs" :key="i.name">
+              <button class="tab" :class="[zoneClass(i.name), {active: activeIface===i.name}]" @click="activeIface=i.name" x-text="i.name"></button>
+            </template>
+          </div>
+
+          <div class="zone" :class="zoneClass(activeIface)">
+            <div class="row" style="justify-content:space-between;margin-bottom:10px">
+              <strong x-text="activeIface==='all' ? 'All interfaces' : activeIface + ' inbound'"></strong>
+              <button class="btn sm primary" @click="openAdd()">+ Add rule</button>
+            </div>
+            <table class="rules">
+              <thead>
+                <tr>
+                  <th style="width:60px">Order</th>
+                  <th>ID</th>
+                  <th x-show="activeIface==='all'">Iface</th>
+                  <th x-show="settings.ipv6_enabled">Family</th>
+                  <th>Match</th>
+                  <th>Action</th>
+                  <th>Counter</th>
+                  <th>On</th>
+                  <th>Log</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                <template x-for="r in visibleRules" :key="r.id">
+                  <tr :class="{locked: r.locked, disabled: !r.enabled}">
+                    <td>
+                      <button class="btn sm ghost" :disabled="r.locked" @click="move(r,'up')">▲</button>
+                      <button class="btn sm ghost" :disabled="r.locked" @click="move(r,'down')">▼</button>
+                    </td>
+                    <td class="mono" x-text="r.id"></td>
+                    <td x-show="activeIface==='all'" x-text="r.interface"></td>
+                    <td x-show="settings.ipv6_enabled" x-text="r.family"></td>
+                    <td>
+                      <span x-text="r.description || matchSummary(r)"></span>
+                      <div class="mono" style="font-size:11px;color:var(--muted)" x-show="r.description" x-text="matchSummary(r)"></div>
+                    </td>
+                    <td>
+                      <select @change="setAction(r,$event.target.value)">
+                        <template x-if="!r.locked"><option value="accept" :selected="r.action==='accept'">accept</option></template>
+                        <option value="drop" :selected="r.action==='drop'">drop</option>
+                        <option value="reject" :selected="r.action==='reject'">reject</option>
+                      </select>
+                    </td>
+                    <td><span class="counter" x-text="counterFor(r.id)"></span></td>
+                    <td><button class="pill" :class="r.enabled?'on':'off'" :disabled="r.locked" @click="toggleEnabled(r)" x-text="r.enabled?'on':'off'"></button></td>
+                    <td><button class="pill" :class="r.log?'on':'off'" @click="toggleLog(r)" x-text="r.log?'on':'off'"></button></td>
+                    <td>
+                      <button class="btn sm ghost" :disabled="r.locked" @click="openEdit(r)">edit</button>
+                      <button class="btn sm danger" :disabled="r.locked" @click="removeRule(r)" x-text="r.locked ? '🔒' : '✕'"></button>
+                    </td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- lifecycle bar -->
+          <div class="lifecycle">
+            <span class="dot" :class="{dirty: cfg.dirty}"></span>
+            <span x-text="cfg.dirty ? 'You have staged, unapplied changes.' : 'Live config matches the rules above.'"></span>
+            <div class="spacer" style="flex:1"></div>
+            <template x-if="cfg.pending_confirm">
+              <div class="row">
+                <span class="countdown">⏱ auto-revert in <span x-text="countdown"></span>s</span>
+                <button class="btn primary" @click="confirmChanges()">Confirm</button>
+              </div>
+            </template>
+            <template x-if="!cfg.pending_confirm">
+              <div class="row">
+                <button class="btn ghost sm" :disabled="!cfg.dirty" @click="discardChanges()">Discard</button>
+                <button class="btn sm" :disabled="!cfg.dirty" @click="view='observe'; setObserveTab('diff')">Diff</button>
+                <button class="btn" :disabled="!cfg.dirty" @click="applyChanges(true)">Apply (confirm)</button>
+                <button class="btn primary" :disabled="!cfg.dirty" @click="applyChanges(false)">Apply</button>
+              </div>
+            </template>
+          </div>
+        </div>
+
+        <!-- ===== OBSERVE ===== -->
+        <div x-show="view==='observe'">
+          <h2 class="section-title">Observe</h2>
+          <p class="section-sub">See the firewall work: compiled ruleset, live counters, logs, and the connection-tracking table.</p>
+          <div class="tabs">
+            <button class="tab all" :class="{active: observeTab==='ruleset'}" @click="setObserveTab('ruleset')">Compiled ruleset</button>
+            <button class="tab all" :class="{active: observeTab==='diff'}" @click="setObserveTab('diff')">Staged diff</button>
+            <button class="tab all" :class="{active: observeTab==='logs'}" @click="setObserveTab('logs')">Log tail</button>
+            <button class="tab all" :class="{active: observeTab==='conntrack'}" @click="setObserveTab('conntrack')">State table</button>
+            <button class="tab all" :class="{active: observeTab==='history'}" @click="setObserveTab('history')">History</button>
+          </div>
+
+          <div x-show="observeTab==='diff'">
+            <p class="section-sub">Staged changes vs the last applied config (git diff of the CSV tree).</p>
+            <pre class="pane light" x-text="diffText || '(no staged changes)'"></pre>
+          </div>
+
+          <div x-show="observeTab==='ruleset'">
+            <div class="grid2">
+              <div>
+                <strong>Compiled from CSV (what would apply)</strong>
+                <pre class="pane" x-text="ruleset.rendered"></pre>
+              </div>
+              <div>
+                <strong>Live ruleset (nft list ruleset)</strong>
+                <pre class="pane light" x-text="ruleset.live || '(unavailable in this environment)'"></pre>
+              </div>
+            </div>
+          </div>
+          <div x-show="observeTab==='logs'">
+            <button class="btn sm" @click="loadObserve()">Refresh</button>
+            <pre class="pane" x-text="logs.length ? logs.join('\n') : '(no IZZY: log lines yet - enable Log on a rule and generate traffic)'"></pre>
+          </div>
+          <div x-show="observeTab==='conntrack'">
+            <button class="btn sm" @click="loadObserve()">Refresh</button>
+            <pre class="pane" x-text="conntrack.available ? conntrack.entries.join('\n') : '(conntrack unavailable in this environment)'"></pre>
+          </div>
+          <div x-show="observeTab==='history'">
+            <table class="rules">
+              <thead><tr><th>Commit</th><th>When</th><th>Message</th><th></th></tr></thead>
+              <tbody>
+                <template x-for="c in history" :key="c.hash">
+                  <tr>
+                    <td class="mono" x-text="c.short"></td>
+                    <td class="mono" style="font-size:11px" x-text="c.date"></td>
+                    <td x-text="c.message"></td>
+                    <td><button class="btn sm" @click="rollbackTo(c.hash, c.short)">rollback</button></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- ===== INTERFACES ===== -->
+        <div x-show="view==='interfaces'">
+          <h2 class="section-title">Interfaces</h2>
+          <p class="section-sub">Logical name → kernel device. Everything else references the logical name.</p>
+          <table class="rules">
+            <thead><tr><th>Name</th><th>Device</th><th>IPv4 (CIDR or dhcp)</th><th>Gateway</th><th>On</th><th>Description</th><th></th></tr></thead>
+            <tbody>
+              <template x-for="(i,idx) in interfaces" :key="idx">
+                <tr>
+                  <td><input x-model="i.name" size="6" /></td>
+                  <td><input x-model="i.device" size="7" class="mono" /></td>
+                  <td><input x-model="i.ipv4_address" size="14" class="mono" /></td>
+                  <td><input x-model="i.ipv4_gateway" size="12" class="mono" /></td>
+                  <td><input type="checkbox" x-model="i.enabled" /></td>
+                  <td><input x-model="i.description" /></td>
+                  <td><button class="btn sm danger" @click="removeRow('interfaces',idx)">✕</button></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+          <div class="row" style="margin-top:10px">
+            <button class="btn sm" @click="addRow('interfaces',{name:'',device:'',ipv4_address:'dhcp',ipv4_gateway:'',enabled:true,description:''})">+ Row</button>
+            <button class="btn primary" @click="saveResource('interfaces')">Save</button>
+          </div>
+        </div>
+
+        <!-- ===== DHCP ===== -->
+        <div x-show="view==='dhcp'">
+          <h2 class="section-title">DHCP scopes</h2>
+          <p class="section-sub">Rendered into dnsmasq.</p>
+          <table class="rules">
+            <thead><tr><th>Interface</th><th>Start</th><th>End</th><th>Lease</th><th>Gateway</th><th>DNS</th><th>On</th><th>Desc</th><th></th></tr></thead>
+            <tbody>
+              <template x-for="(s,idx) in dhcp" :key="idx">
+                <tr>
+                  <td><input x-model="s.interface" size="5" /></td>
+                  <td><input x-model="s.range_start" size="12" class="mono" /></td>
+                  <td><input x-model="s.range_end" size="12" class="mono" /></td>
+                  <td><input x-model="s.lease_time" size="4" /></td>
+                  <td><input x-model="s.gateway" size="12" class="mono" /></td>
+                  <td><input x-model="s.dns" size="12" class="mono" /></td>
+                  <td><input type="checkbox" x-model="s.enabled" /></td>
+                  <td><input x-model="s.description" size="10" /></td>
+                  <td><button class="btn sm danger" @click="removeRow('dhcp',idx)">✕</button></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+          <div class="row" style="margin-top:10px">
+            <button class="btn sm" @click="addRow('dhcp',{interface:'LAN',range_start:'',range_end:'',lease_time:'12h',gateway:'',dns:'',enabled:true,description:''})">+ Row</button>
+            <button class="btn primary" @click="saveResource('dhcp')">Save</button>
+          </div>
+        </div>
+
+        <!-- ===== DNS ===== -->
+        <div x-show="view==='dns'">
+          <h2 class="section-title">DNS</h2>
+          <p class="section-sub">Upstreams and static host records, rendered into dnsmasq.</p>
+          <table class="rules">
+            <thead><tr><th>Type</th><th>Name</th><th>Address</th><th>On</th><th>Desc</th><th></th></tr></thead>
+            <tbody>
+              <template x-for="(d,idx) in dns" :key="idx">
+                <tr>
+                  <td>
+                    <select x-model="d.type"><option value="upstream">upstream</option><option value="host">host</option></select>
+                  </td>
+                  <td><input x-model="d.name" size="12" class="mono" /></td>
+                  <td><input x-model="d.address" size="14" class="mono" /></td>
+                  <td><input type="checkbox" x-model="d.enabled" /></td>
+                  <td><input x-model="d.description" size="12" /></td>
+                  <td><button class="btn sm danger" @click="removeRow('dns',idx)">✕</button></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+          <div class="row" style="margin-top:10px">
+            <button class="btn sm" @click="addRow('dns',{type:'upstream',name:'',address:'',enabled:true,description:''})">+ Row</button>
+            <button class="btn primary" @click="saveResource('dns')">Save</button>
+          </div>
+        </div>
+
+        <!-- ===== ROUTES ===== -->
+        <div x-show="view==='routes'">
+          <h2 class="section-title">Static routes</h2>
+          <p class="section-sub">Rendered into systemd-networkd.</p>
+          <table class="rules">
+            <thead><tr><th>Destination</th><th>Gateway</th><th>Interface</th><th>On</th><th>Desc</th><th></th></tr></thead>
+            <tbody>
+              <template x-for="(r,idx) in routes" :key="idx">
+                <tr>
+                  <td><input x-model="r.destination" size="16" class="mono" /></td>
+                  <td><input x-model="r.gateway" size="14" class="mono" /></td>
+                  <td><input x-model="r.interface" size="6" /></td>
+                  <td><input type="checkbox" x-model="r.enabled" /></td>
+                  <td><input x-model="r.description" size="14" /></td>
+                  <td><button class="btn sm danger" @click="removeRow('routes',idx)">✕</button></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+          <div class="row" style="margin-top:10px">
+            <button class="btn sm" @click="addRow('routes',{destination:'',gateway:'',interface:'LAN',enabled:true,description:''})">+ Row</button>
+            <button class="btn primary" @click="saveResource('routes')">Save</button>
+          </div>
+        </div>
+
+        <!-- ===== SETTINGS ===== -->
+        <div x-show="view==='settings'">
+          <h2 class="section-title">Settings</h2>
+          <p class="section-sub">Global toggles and lifecycle actions.</p>
+          <div class="zone" style="border-radius:10px">
+            <div class="kv">
+              <span><strong>IPv6 mode</strong><br><small style="color:var(--muted)">When off, IPv6 is blocked by the Default Deny and IPv6 rules are rejected.</small></span>
+              <button class="pill" :class="settings.ipv6_enabled?'on':'off'" @click="setIpv6(!settings.ipv6_enabled)" x-text="settings.ipv6_enabled?'enabled':'disabled'"></button>
+              <span><strong>Commit-confirm timeout</strong><br><small style="color:var(--muted)">Seconds before an unconfirmed apply auto-reverts.</small></span>
+              <span class="row"><input type="number" min="5" x-model="settings.commit_confirm_timeout" style="width:90px" /><button class="btn sm" @click="saveTimeout()">Save</button></span>
+            </div>
+          </div>
+          <div class="zone" style="border-radius:10px;margin-top:14px">
+            <strong>Backup &amp; restore</strong>
+            <div class="row" style="margin-top:10px">
+              <button class="btn" @click="exportConfig()">⬇ Export config (.zip)</button>
+              <label class="btn" style="cursor:pointer">⬆ Import config<input type="file" accept=".zip" style="display:none" @change="importConfig($event)" /></label>
+              <button class="btn danger" @click="resetDefaults()">Reset to defaults</button>
+            </div>
+          </div>
+        </div>
+
+      </main>
+    </div>
+
+    <!-- ===== MODAL ===== -->
+    <div class="modal-bg" x-show="showModal" @click.self="showModal=false" x-cloak>
+      <div class="modal">
+        <h3 x-text="editing ? 'Edit rule ' + editing.id : 'Add rule'"></h3>
+        <div class="form-grid">
+          <div class="field"><label>Interface</label>
+            <select x-model="form.interface">
+              <template x-for="i in ifaceTabs" :key="i.name"><option :value="i.name" x-text="i.name"></option></template>
+              <option value="any">any (deny only)</option>
+            </select>
+          </div>
+          <div class="field"><label>Action</label>
+            <select x-model="form.action"><option value="accept">accept</option><option value="drop">drop</option><option value="reject">reject</option></select>
+          </div>
+          <div class="field" x-show="settings.ipv6_enabled"><label>Family</label>
+            <select x-model="form.family"><option value="ipv4">ipv4</option><option value="ipv6">ipv6</option><option value="any">any (deny only)</option></select>
+          </div>
+          <div class="field"><label>Protocol</label>
+            <select x-model="form.protocol"><option value="">any</option><option value="tcp">tcp</option><option value="udp">udp</option><option value="icmp">icmp</option></select>
+          </div>
+          <div class="field mono"><label>Source (IP/CIDR, blank=any)</label><input x-model="form.source" placeholder="10.0.0.0/24" /></div>
+          <div class="field mono"><label>Destination (IP/CIDR, blank=any)</label><input x-model="form.destination" placeholder="" /></div>
+          <div class="field mono"><label>Dest port (tcp/udp)</label><input x-model="form.dest_port" placeholder="80,443 or 8000-8100" /></div>
+          <div class="field"><label>State</label>
+            <select x-model="form.state"><option value="">any</option><option value="new">new</option><option value="established,related">established,related</option></select>
+          </div>
+          <div class="field" style="grid-column:1/3"><label>Description</label><input x-model="form.description" placeholder="What this rule is for" /></div>
+        </div>
+        <div class="row">
+          <label><input type="checkbox" x-model="form.enabled" /> enabled</label>
+          <label><input type="checkbox" x-model="form.log" /> log</label>
+        </div>
+        <div class="err" x-show="formError" x-text="formError" style="margin:10px 0"></div>
+        <div class="row" style="justify-content:flex-end;margin-top:12px">
+          <button class="btn ghost" @click="showModal=false">Cancel</button>
+          <button class="btn primary" @click="saveRule()" x-text="editing ? 'Save' : 'Add rule'"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== TOAST ===== -->
+    <div class="toast" :class="{error: toastErr}" x-show="toastMsg" x-text="toastMsg" x-cloak></div>
+  </div>
+  </template>
+
+  <script type="module" src="app.js"></script>
+  <script defer src="vendor/alpine.min.js"></script>
+</body>
+</html>
