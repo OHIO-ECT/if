@@ -139,26 +139,6 @@
             </table>
           </div>
 
-          <!-- lifecycle bar -->
-          <div class="lifecycle">
-            <span class="dot" :class="{dirty: cfg.dirty}"></span>
-            <span x-text="cfg.dirty ? 'You have staged, unapplied changes.' : 'Live config matches the rules above.'"></span>
-            <div class="spacer" style="flex:1"></div>
-            <template x-if="cfg.pending_confirm">
-              <div class="row">
-                <span class="countdown">⏱ auto-revert in <span x-text="countdown"></span>s</span>
-                <button class="btn primary" @click="confirmChanges()">Confirm</button>
-              </div>
-            </template>
-            <template x-if="!cfg.pending_confirm">
-              <div class="row">
-                <button class="btn ghost sm" :disabled="!cfg.dirty" @click="discardChanges()">Discard</button>
-                <button class="btn sm" :disabled="!cfg.dirty" @click="view='observe'; setObserveTab('diff')">Diff</button>
-                <button class="btn" :disabled="!cfg.dirty" @click="applyChanges(true)">Apply (confirm)</button>
-                <button class="btn primary" :disabled="!cfg.dirty" @click="applyChanges(false)">Apply</button>
-              </div>
-            </template>
-          </div>
         </div>
 
         <!-- ===== OBSERVE ===== -->
@@ -245,9 +225,10 @@
             </tbody>
           </table>
           <div class="row" style="margin-top:10px">
-            <button class="btn" @click="autodetectInterfaces()">Populate from system NICs</button>
-            <button class="btn sm" @click="addRow('interfaces',{name:'',device:'',ipv4_address:'dhcp',ipv4_gateway:'',enabled:true,description:''})">+ Row</button>
+            <button class="btn" @click="addRow('interfaces',{name:'',device:'',ipv4_address:'dhcp',ipv4_gateway:'',enabled:true,description:''})">+ Row</button>
             <button class="btn primary" @click="saveResource('interfaces')">Save</button>
+            <div style="flex:1"></div>
+            <button class="btn" @click="autodetectInterfaces()">Populate from system NICs</button>
           </div>
         </div>
 
