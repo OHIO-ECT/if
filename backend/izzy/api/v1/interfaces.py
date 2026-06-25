@@ -5,10 +5,32 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends, HTTPException
 
 from ...models import Interface
+from ...netdetect import build_interfaces_from_nics, kernel_devices
 from ...store import CsvStore, GitStore
 from .auth import require_auth
 
 router = APIRouter(prefix="/interfaces", tags=["interfaces"], dependencies=[Depends(require_auth)])
+
+
+@router.get("/devices")
+def list_devices() -> list[dict]:
+    """Available kernel network devices (for the Device dropdown)."""
+    return kernel_devices()
+
+
+@router.post("/autodetect")
+def autodetect() -> list[dict]:
+    """Populate the interface list from the system's NICs: WAN, LAN, OPT1, ...
+
+    Stages the result (saves + git add); the caller still Applies to go live.
+    """
+    items = build_interfaces_from_nics()
+    if not items:
+        raise HTTPException(422, "No network devices were detected on this system.")
+    store = CsvStore()
+    store.save_interfaces(items)
+    GitStore().add_all()
+    return [i.model_dump() for i in items]
 
 
 @router.get("")

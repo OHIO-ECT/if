@@ -32,6 +32,7 @@ function izzyApp() {
     dhcp: [],
     dns: [],
     routes: [],
+    devices: [],
 
     showModal: false,
     editing: null,
@@ -307,6 +308,30 @@ function izzyApp() {
     // ---- resource editors (interfaces/dhcp/dns/routes) ----
     async loadResource(kind) {
       this[kind] = await api[kind]();
+      if (kind === "interfaces") {
+        try { this.devices = await api.deviceList(); } catch (e) { this.devices = []; }
+      }
+    },
+    // Devices selectable for row `idx`: all kernel NICs minus those already
+    // chosen by OTHER rows (so a device can't be assigned to two interfaces).
+    devicesFor(idx) {
+      const used = new Set(
+        this.interfaces.filter((_, i) => i !== idx).map((r) => r.device).filter(Boolean)
+      );
+      return this.devices.filter((d) => !used.has(d.device));
+    },
+    async autodetectInterfaces() {
+      if (!confirm("Replace the interface list with every detected NIC "
+        + "(1st = WAN, 2nd = LAN, rest = OPT1, OPT2, ...)? Apply afterward to make it live."))
+        return;
+      try {
+        this.interfaces = await api.autodetect();
+        this.devices = await api.deviceList();
+        await this.refreshStatus();
+        this.toast("Interfaces populated from system NICs (staged). Review, then Apply.");
+      } catch (e) {
+        this.toast(this.errText(e), true);
+      }
     },
     addRow(kind, template) { this[kind].push({ ...template }); },
     removeRow(kind, idx) { this[kind].splice(idx, 1); },

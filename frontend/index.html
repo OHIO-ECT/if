@@ -225,7 +225,16 @@
               <template x-for="(i,idx) in interfaces" :key="idx">
                 <tr>
                   <td><input x-model="i.name" size="6" /></td>
-                  <td><input x-model="i.device" size="7" class="mono" /></td>
+                  <td>
+                    <select x-model="i.device" class="mono">
+                      <template x-for="d in devicesFor(idx)" :key="d.device">
+                        <option :value="d.device" x-text="d.device + ' (' + d.state + ')'"></option>
+                      </template>
+                      <template x-if="i.device && !devices.some(d => d.device === i.device)">
+                        <option :value="i.device" x-text="i.device + ' (not present)'"></option>
+                      </template>
+                    </select>
+                  </td>
                   <td><input x-model="i.ipv4_address" size="14" class="mono" /></td>
                   <td><input x-model="i.ipv4_gateway" size="12" class="mono" /></td>
                   <td><input type="checkbox" x-model="i.enabled" /></td>
@@ -236,6 +245,7 @@
             </tbody>
           </table>
           <div class="row" style="margin-top:10px">
+            <button class="btn" @click="autodetectInterfaces()">Populate from system NICs</button>
             <button class="btn sm" @click="addRow('interfaces',{name:'',device:'',ipv4_address:'dhcp',ipv4_gateway:'',enabled:true,description:''})">+ Row</button>
             <button class="btn primary" @click="saveResource('interfaces')">Save</button>
           </div>

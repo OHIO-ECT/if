@@ -9,6 +9,9 @@
 # a working teaching firewall. Idempotent - safe to re-run.
 #
 # Flags:
+#   --update         push code + UI + service files to the running copy and restart,
+#                    with NO network/firewall/DNS changes. Use this to make a repo
+#                    change live on an already-provisioned box.
 #   --install-only   install + configure, but do NOT apply the firewall live or
 #                    touch networking (use on a box you don't want to reconfigure).
 #   --keep-nm        leave NetworkManager managing interfaces (skip the networkd flip).
@@ -30,8 +33,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_ONLY=0
 KEEP_NM=0
 ASSUME_YES=0
+UPDATE=0
 for arg in "$@"; do
   case "$arg" in
+    --update) UPDATE=1 ;;
     --install-only) INSTALL_ONLY=1 ;;
     --keep-nm) KEEP_NM=1 ;;
     --yes|-y) ASSUME_YES=1 ;;
@@ -47,6 +52,23 @@ die()  { printf '\033[0;31m[izzy] %s\033[0m\n' "$*" >&2; exit 1; }
 [ "$(id -u)" -eq 0 ] || die "run as root: sudo ./setup.sh"
 . /etc/os-release 2>/dev/null || true
 [ "${ID:-}" = "ubuntu" ] || warn "expected Ubuntu (found ${ID:-unknown}); continuing anyway."
+
+# --- update mode: push repo changes to the running copy, nothing destructive ---
+if [ "$UPDATE" -eq 1 ]; then
+  log "Update mode: syncing code + UI to $APP_DIR and restarting (no network/firewall changes)."
+  mkdir -p "$APP_DIR"
+  tar -C "$SCRIPT_DIR" --exclude=.git --exclude='__pycache__' -cf - . | tar -C "$APP_DIR" -xf -
+  [ -d "$VENV_DIR" ] || python3 -m venv "$VENV_DIR"
+  "$VENV_DIR/bin/pip" install -q -e "$APP_DIR/backend" >/dev/null
+  install -m0644 "$SCRIPT_DIR/deploy/systemd/izzy-backend.service" /etc/systemd/system/izzy-backend.service
+  install -m0644 "$SCRIPT_DIR/deploy/nginx/izzy.conf" /etc/nginx/sites-available/izzy.conf
+  ln -sf /etc/nginx/sites-available/izzy.conf /etc/nginx/sites-enabled/izzy.conf
+  systemctl daemon-reload
+  systemctl restart izzy-backend
+  systemctl reload nginx 2>/dev/null || systemctl restart nginx
+  log "Update complete. Hard-refresh the browser (Ctrl+Shift+R)."
+  exit 0
+fi
 
 if [ "$ASSUME_YES" -eq 0 ] && [ "$INSTALL_ONLY" -eq 0 ]; then
   warn "This will reconfigure networking (networkd), free port 53, and apply a live firewall."
@@ -98,14 +120,11 @@ mkdir -p "$CONFIG_DIR"
 if [ ! -f "$CONFIG_DIR/rules.csv" ]; then
   cp "$APP_DIR"/config-defaults/* "$CONFIG_DIR"/
 
-  # Map logical WAN/LAN onto the first two real NICs (sorted), per the
-  # fixed positional convention. Wire GNS3 in that order.
-  mapfile -t NICS < <(ls /sys/class/net | grep -E '^(en|eth)' | sort)
-  WAN_DEV="${NICS[0]:-ens3}"
-  LAN_DEV="${NICS[1]:-ens4}"
-  log "Interface map: WAN -> ${WAN_DEV} (dhcp), LAN -> ${LAN_DEV} (10.0.0.1/24)"
-  sed -i "s/,ens3,/,${WAN_DEV},/" "$CONFIG_DIR/interfaces.csv"
-  sed -i "s/,ens4,/,${LAN_DEV},/" "$CONFIG_DIR/interfaces.csv"
+  # Populate interfaces from the system's NICs: 1st = WAN, 2nd = LAN, rest =
+  # OPT1, OPT2, ... (the same logic the UI's "Populate from system NICs" uses).
+  log "Detecting NICs and populating interfaces (WAN, LAN, OPT1, OPT2, ...)..."
+  IZZY_CONFIG_DIR="$CONFIG_DIR" IZZY_VAR_DIR=/var/lib/izzy IZZY_RUN_DIR=/run/izzy \
+    "$VENV_DIR/bin/izzy-ctl" detect-interfaces
 else
   log "Config tree already present - leaving it untouched."
 fi

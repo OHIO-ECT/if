@@ -19,7 +19,19 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init", help="initialise the git config tree")
     sub.add_parser("apply", help="render + apply the current tree to live services")
+    sub.add_parser("detect-interfaces", help="populate interfaces.csv from the system NICs")
     args = parser.parse_args(argv)
+
+    if args.cmd == "detect-interfaces":
+        from .netdetect import build_interfaces_from_nics
+        from .store import CsvStore
+        items = build_interfaces_from_nics()
+        if not items:
+            print("No NICs detected; left interfaces.csv unchanged.")
+            return 0
+        CsvStore().save_interfaces(items)
+        print("Interfaces populated: " + ", ".join(f"{i.name}={i.device}" for i in items))
+        return 0
 
     GitStore().init_if_needed()
     if args.cmd == "init":

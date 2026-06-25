@@ -46,6 +46,8 @@ export const api = {
 
   // resources
   interfaces: () => req("GET", "/interfaces"),
+  deviceList: () => req("GET", "/interfaces/devices"),
+  autodetect: () => req("POST", "/interfaces/autodetect"),
   putInterfaces: (x) => req("PUT", "/interfaces", { json: x }),
   dhcp: () => req("GET", "/dhcp"),
   putDhcp: (x) => req("PUT", "/dhcp", { json: x }),
