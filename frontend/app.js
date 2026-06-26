@@ -21,6 +21,7 @@ function izzyApp() {
     countdown: 0,
     _ctrTimer: null,
     _cdTimer: null,
+    _stTimer: null,
 
     ruleset: { rendered: "", live: null },
     logs: [],
@@ -92,10 +93,12 @@ function izzyApp() {
       this.stopPolls();
       this._ctrTimer = setInterval(() => this.refreshCounters(), 3000);
       this._cdTimer = setInterval(() => this.tickCountdown(), 1000);
+      this._stTimer = setInterval(() => { if (this.authed) this.refreshStatus(); }, 5000);
     },
     stopPolls() {
       clearInterval(this._ctrTimer);
       clearInterval(this._cdTimer);
+      clearInterval(this._stTimer);
     },
 
     async refreshCounters() {
@@ -239,6 +242,11 @@ function izzyApp() {
     },
 
     // ---- lifecycle verbs ----
+    async commitChanges() {
+      if (!this.cfg.dirty) return;
+      if (!confirm("Apply and commit all staged changes now? This updates the live system.")) return;
+      await this.applyChanges(false);
+    },
     async applyChanges(confirm) {
       try {
         const r = await api.apply("Apply changes from UI", !!confirm);

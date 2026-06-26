@@ -14,6 +14,7 @@
   --muted: #6b746f;
   --danger: #c0392b;
   --warn: #b26a00;
+  --commit-clean: #5b8fd6;
 
   --wan-bg: #fce8ea;
   --wan-line: #b23a48;
@@ -53,6 +54,13 @@ body {
   font-size: 11px; font-weight: 700; color: var(--green);
   border: 1.5px solid var(--green); border-radius: 6px; padding: 2px 8px; text-transform: uppercase;
 }
+.commit-badge {
+  font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  border-radius: 999px; padding: 3px 12px; border: 1.5px solid; font-family: var(--sans);
+  transition: background .15s, color .15s, border-color .15s;
+}
+.commit-badge.pending { background: var(--danger); color: #fff; border-color: var(--danger); cursor: pointer; }
+.commit-badge.clean   { background: transparent; color: var(--commit-clean); border-color: var(--commit-clean); cursor: default; }
 .spacer { flex: 1; }
 .topbar .who { color: var(--muted); font-size: 13px; }
 

@@ -32,7 +32,10 @@
       <div class="brand">
         <img src="assets/logo.png" class="brand-img" alt="" />
         <h1>Izzy Firewall</h1>
-        <span class="badge">IF</span>
+        <button class="commit-badge" :class="cfg.dirty ? 'pending' : 'clean'"
+                :disabled="!cfg.dirty" @click="commitChanges()"
+                :title="cfg.dirty ? 'Apply and commit staged changes' : 'Nothing to commit'"
+                x-text="'Commit'"></button>
       </div>
       <span class="badge" x-show="!cfg.apply_live" style="color:var(--warn);border-color:var(--warn)">dev / no-apply</span>
       <div class="spacer"></div>

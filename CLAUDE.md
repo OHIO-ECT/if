@@ -29,8 +29,31 @@ How to apply:
   izzy-backend, reloads nginx; no network/firewall/DNS changes).
 - The live box runs from `/opt/izzy/app` (not `~/if`), so a repo edit alone is NOT live
   until pushed.
-- Claude cannot sudo non-interactively, so when a push is needed, give the user the
-  exact `sudo ./setup.sh --update` command to run.
+- On THIS box `itsclass` has passwordless sudo, so Claude runs `sudo ./setup.sh --update`
+  itself as part of the change. Do not hand the command to the user. If a box ever lacks
+  passwordless sudo (`sudo -n true` fails), fall back to giving the user the exact
+  command.
+
+### If IF is installed on this machine, update the running copy too
+When you change the software AND the project is also installed (running) on the machine
+you are working on, updating the running/test copy is PART of the change, not an
+optional follow-up. A change that lands only in the `~/if` repo is not done.
+
+How to apply:
+- Detect the install: `/opt/izzy/app` exists (the live box runs from there, not `~/if`),
+  and `izzy-backend` is a systemd service. If present, the running copy must be updated
+  in the same task.
+- Push frontend/backend code with `sudo ./setup.sh --update`. Changes that touch
+  packages or the network/renderer need a full `sudo ./setup.sh` (see the NetworkManager
+  note below).
+- `itsclass` has passwordless sudo on this box, so Claude runs the push itself (do not
+  hand the user a command), then confirms the running copy reflects the change (e.g.
+  re-check the file under `/opt/izzy/app`, or `systemctl status izzy-backend`). The
+  change is not done until the live copy is updated. Fall back to handing the user the
+  command only if `sudo -n true` fails.
+- This sharpens the "durable in setup.sh AND live" rule above: repo for durability,
+  running copy so it works on THIS box now. (Docs like this file are repo-only; they are
+  never read from `/opt/izzy/app`, so they need no push.)
 
 ### Networking uses NetworkManager
 This project manages host network and interface configuration with NetworkManager,
