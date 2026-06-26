@@ -20,7 +20,9 @@
 # WARNING: by default this flips interface management to NetworkManager, frees
 # port 53 from systemd-resolved, and applies a live nftables ruleset. That is the
 # point on a disposable VM, but it will drop a live SSH session on a desktop. Do
-# not run it on a machine you can't reach via console.
+# not run it on a machine you can't reach via console. When run over SSH it
+# refuses to proceed without an explicitly typed "yes" (the --yes flag does not
+# bypass this), since the reconfigure usually severs the SSH connection itself.
 
 set -euo pipefail
 
@@ -47,6 +49,21 @@ done
 log()  { printf '\033[0;32m[izzy]\033[0m %s\n' "$*"; }
 warn() { printf '\033[0;33m[izzy]\033[0m %s\n' "$*"; }
 die()  { printf '\033[0;31m[izzy] %s\033[0m\n' "$*" >&2; exit 1; }
+
+# True when this invocation arrived over SSH. sudo usually strips the SSH_* vars,
+# so also walk the process ancestry for an sshd parent (covers `sudo ./setup.sh`).
+is_ssh_session() {
+  if [ -n "${SSH_CONNECTION:-}" ] || [ -n "${SSH_CLIENT:-}" ] || [ -n "${SSH_TTY:-}" ]; then
+    return 0
+  fi
+  local pid=$PPID comm
+  while [ "${pid:-0}" -gt 1 ]; do
+    comm=$(cat "/proc/$pid/comm" 2>/dev/null) || break
+    case "$comm" in sshd|sshd-session) return 0 ;; esac
+    pid=$(awk '/^PPid:/{print $2}' "/proc/$pid/status" 2>/dev/null) || break
+  done
+  return 1
+}
 
 # ---- preflight -------------------------------------------------------------
 [ "$(id -u)" -eq 0 ] || die "run as root: sudo ./setup.sh"
@@ -87,7 +104,19 @@ if [ "$INSTALL_ONLY" -eq 0 ]; then
   warn "  * ${LAN_DEV}  ->  LAN : static 10.0.0.1/24, DHCP pool 10.0.0.100-10.0.0.200, NAT to WAN."
   warn "  * systemd-resolved stub off (frees :53 for dnsmasq); a live nftables firewall applied."
   warn "  If those are not the right cards, fix the WAN/LAN Device in the Web UI after setup."
-  if [ "$ASSUME_YES" -eq 0 ]; then
+  if is_ssh_session; then
+    # The renderer flip + new keyfiles will almost certainly drop THIS SSH
+    # session, so require an explicit typed "yes". --yes does NOT bypass this:
+    # auto-confirming a network reconfigure over SSH is how you lock yourself out
+    # mid-run. Run from the VM console instead.
+    warn "SSH SESSION DETECTED. Applying this will very likely drop your connection;"
+    warn "run it from the VM console instead. If you must do it over SSH, run inside"
+    warn "screen (or tmux) so setup survives a dropped link:  screen -S izzy  then re-run."
+    warn "To proceed anyway, type the word 'yes'."
+    read -r -p "Type 'yes' to continue over SSH: " ans </dev/tty 2>/dev/tty \
+      || die "aborted (no terminal to confirm over SSH)."
+    [ "$ans" = "yes" ] || die "aborted (SSH safety)."
+  elif [ "$ASSUME_YES" -eq 0 ]; then
     read -r -p "Continue? [y/N] " ans
     [ "${ans,,}" = "y" ] || die "aborted."
   fi
