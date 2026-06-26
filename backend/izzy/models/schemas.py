@@ -274,16 +274,18 @@ class Settings(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     ipv6_enabled: bool = False
+    nat_enabled: bool = True
     commit_confirm_timeout: int = 120
     extras: dict[str, str] = {}
 
     @classmethod
     def from_rows(cls, rows: list[dict[str, str]]) -> "Settings":
         kv = {r["key"]: r["value"] for r in rows}
-        known = {"ipv6_enabled", "commit_confirm_timeout"}
+        known = {"ipv6_enabled", "nat_enabled", "commit_confirm_timeout"}
         extras = {k: v for k, v in kv.items() if k not in known}
         return cls(
             ipv6_enabled=kv.get("ipv6_enabled", "false"),
+            nat_enabled=kv.get("nat_enabled", "true"),
             commit_confirm_timeout=int(kv.get("commit_confirm_timeout", "120")),
             extras=extras,
         )
@@ -291,6 +293,7 @@ class Settings(BaseModel):
     def to_rows(self) -> list[dict[str, str]]:
         rows = [
             {"key": "ipv6_enabled", "value": "true" if self.ipv6_enabled else "false"},
+            {"key": "nat_enabled", "value": "true" if self.nat_enabled else "false"},
             {"key": "commit_confirm_timeout", "value": str(self.commit_confirm_timeout)},
         ]
         rows.extend({"key": k, "value": v} for k, v in self.extras.items())

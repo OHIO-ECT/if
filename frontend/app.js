@@ -14,7 +14,7 @@ function izzyApp() {
     rules: [],
     counters: {},
     interfaces: [],
-    settings: { ipv6_enabled: false, commit_confirm_timeout: 120 },
+    settings: { ipv6_enabled: false, nat_enabled: true, commit_confirm_timeout: 120 },
     activeIface: "all",
 
     cfg: { dirty: false, pending_confirm: null, deadline: null, version: "", apply_live: true },
@@ -298,6 +298,10 @@ function izzyApp() {
     // ---- settings ----
     async setIpv6(val) {
       try { this.settings = await api.patchSettings({ ipv6_enabled: val }); await this.loadRules(); }
+      catch (e) { this.toast(this.errText(e), true); }
+    },
+    async setNat(val) {
+      try { this.settings = await api.patchSettings({ nat_enabled: val }); }
       catch (e) { this.toast(this.errText(e), true); }
     },
     async saveTimeout() {

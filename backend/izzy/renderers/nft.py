@@ -107,5 +107,17 @@ def render_nft(
         lines.append(f'{TAB}{TAB}iifname "{device}" accept comment "mgmt"')
     lines.append(f"{TAB}}}")
 
+    # postrouting chain - source NAT (masquerade) for traffic leaving the WAN, so
+    # LAN/OPT clients can reach the uplink. Rendered only when NAT is enabled and a
+    # WAN device exists; scoped to IPv4 (this teaching firewall is IPv4-focused).
+    nat_on = settings.nat_enabled if settings else True
+    wan_dev = dev_map.get("WAN")
+    if nat_on and wan_dev:
+        lines.append("")
+        lines.append(f"{TAB}chain postrouting {{")
+        lines.append(f"{TAB}{TAB}type nat hook postrouting priority srcnat; policy accept;")
+        lines.append(f'{TAB}{TAB}meta nfproto ipv4 oifname "{wan_dev}" counter masquerade comment "nat"')
+        lines.append(f"{TAB}}}")
+
     lines.append("}")
     return "\n".join(lines) + "\n"

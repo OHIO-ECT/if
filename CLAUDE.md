@@ -47,6 +47,23 @@ Implemented 2026-06-25:
   `deploy/netplan/00-izzy-nm.yaml` + `netplan apply`, disabling systemd-networkd
   unless `--keep-networkd` is passed.
 
+Implemented 2026-06-26:
+- NM is stopped from auto-creating "Wired connection N" defaults:
+  `deploy/NetworkManager/conf.d/00-izzy.conf` sets `[main] no-auto-default=*`, and
+  both `setup.sh` and `apply.py` (`_delete_auto_wired`) delete any existing
+  `Wired connection *`. Reason: a saved auto-profile pins to the NIC MAC, which
+  changes on every GNS3 clone, so it renumbers itself and competes with
+  izzy-wan/izzy-lan. izzy's keyfiles are the only wired profiles on the box.
+- `setup.sh` prints a startup warning before the confirm prompt: live WAN/LAN device
+  names (read from `/sys/class/net`, since predictable names vary with the VM's
+  hardware/PCI layout), the `Wired connection *` deletion, the LAN DHCP pool, and NAT.
+- NAT: `render_nft` emits a `postrouting` masquerade chain out the WAN device when
+  the `nat_enabled` setting is on (default true), scoped to IPv4 via `meta nfproto
+  ipv4`. This makes the box a router that NATs (LAN/OPT clients reach the uplink),
+  not a pure router. Toggle in the Web UI Settings, then Apply. The `nat_enabled`
+  setting mirrors `ipv6_enabled` across schemas.py, settings.csv, settings API, and
+  system status.
+
 Per the durability rule, a live box needs `sudo ./setup.sh` (full run, not just
 `--update`) to pick up the package install and the renderer flip, because `--update`
 makes no network changes. See the "durable in setup.sh AND live" rule above.

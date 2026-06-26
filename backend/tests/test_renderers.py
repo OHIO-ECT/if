@@ -29,9 +29,28 @@ def test_nft_golden_default_tree():
         '\t\tiifname "ens3" accept comment "mgmt"\n'
         '\t\tiifname "ens4" accept comment "mgmt"\n'
         "\t}\n"
+        "\n"
+        "\tchain postrouting {\n"
+        "\t\ttype nat hook postrouting priority srcnat; policy accept;\n"
+        '\t\tmeta nfproto ipv4 oifname "ens3" counter masquerade comment "nat"\n'
+        "\t}\n"
         "}\n"
     )
     assert out == expected
+
+
+def test_nft_nat_masquerade_toggle():
+    ifaces = [
+        Interface(name="WAN", device="ens3", ipv4_address="dhcp"),
+        Interface(name="LAN", device="ens4", ipv4_address="10.0.0.1/24"),
+    ]
+    rules = [Rule(id="r-0099", interface="any", family="any", action="drop", locked=True)]
+    on = render_nft(rules, ifaces, Settings(nat_enabled=True))
+    assert "chain postrouting" in on
+    assert 'meta nfproto ipv4 oifname "ens3" counter masquerade comment "nat"' in on
+    off = render_nft(rules, ifaces, Settings(nat_enabled=False))
+    assert "postrouting" not in off
+    assert "masquerade" not in off
 
 
 def test_nft_complex_rule_tokens():

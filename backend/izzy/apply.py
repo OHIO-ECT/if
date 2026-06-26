@@ -150,6 +150,9 @@ class Engine:
             path.write_text(content)
             path.chmod(0o600)
         self._run(["nmcli", "connection", "reload"], "reload NetworkManager", check=False)
+        # Clear NM's auto-default "Wired connection N" profiles before bringing our
+        # own up, so they cannot contend for the same device.
+        self._delete_auto_wired()
         for name in rendered.networkmanager:
             conn_id = name[: -len(".nmconnection")]
             self._run(["nmcli", "connection", "up", conn_id], f"activate {conn_id}", check=False)
@@ -163,6 +166,22 @@ class Engine:
             raise ApplyError(f"could not {what}: {proc.stderr.strip()}")
         if proc.returncode != 0:
             log.warning("%s returned %d: %s", what, proc.returncode, proc.stderr.strip())
+
+    def _delete_auto_wired(self) -> None:
+        """Delete NetworkManager auto-default "Wired connection N" profiles so they
+        do not compete with izzy's keyfiles. no-auto-default (conf.d) stops new ones
+        from being created; this clears any already present (desktop install or a
+        pre-policy boot). The prefix never matches our own izzy-* connections."""
+        try:
+            proc = subprocess.run(
+                ["nmcli", "-t", "-f", "NAME", "connection", "show"],
+                capture_output=True, text=True,
+            )
+        except FileNotFoundError:
+            return
+        for name in proc.stdout.splitlines():
+            if name.startswith("Wired connection"):
+                self._run(["nmcli", "connection", "delete", name], f"delete {name}", check=False)
 
     # --- core: re-render and reapply the current tree (no commit) ----------
     def reapply_from_tree(self) -> None:

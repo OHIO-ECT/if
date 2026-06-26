@@ -1,3 +1,4 @@
 key,value
 ipv6_enabled,false
+nat_enabled,true
 commit_confirm_timeout,120

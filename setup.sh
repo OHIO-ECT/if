@@ -70,11 +70,27 @@ if [ "$UPDATE" -eq 1 ]; then
   exit 0
 fi
 
-if [ "$ASSUME_YES" -eq 0 ] && [ "$INSTALL_ONLY" -eq 0 ]; then
-  warn "This will reconfigure networking (NetworkManager), free port 53, and apply a live firewall."
-  warn "Intended for a fresh GNS3 VM. Re-run with --install-only to skip the live changes."
-  read -r -p "Continue? [y/N] " ans
-  [ "${ans,,}" = "y" ] || die "aborted."
+if [ "$INSTALL_ONLY" -eq 0 ]; then
+  # First two non-virtual NICs in sorted order become WAN, LAN (same convention
+  # as detect-interfaces). Computed live so the listed names are always real
+  # (predictable names like ens4 vary with the VM's hardware/PCI layout).
+  IZ_NICS=()
+  for d in $(ls /sys/class/net 2>/dev/null | sort); do
+    case "$d" in lo|docker*|veth*|br-*|virbr*|tun*|tap*|vnet*) continue;; esac
+    IZ_NICS+=("$d")
+  done
+  WAN_DEV="${IZ_NICS[0]:-<none detected>}"
+  LAN_DEV="${IZ_NICS[1]:-<none detected>}"
+  warn "setup.sh will RECONFIGURE this box's networking and firewall:"
+  warn "  * ALL NetworkManager \"Wired connection *\" profiles will be DELETED."
+  warn "  * ${WAN_DEV}  ->  WAN : DHCP client (address from the upstream network)."
+  warn "  * ${LAN_DEV}  ->  LAN : static 10.0.0.1/24, DHCP pool 10.0.0.100-10.0.0.200, NAT to WAN."
+  warn "  * systemd-resolved stub off (frees :53 for dnsmasq); a live nftables firewall applied."
+  warn "  If those are not the right cards, fix the WAN/LAN Device in the Web UI after setup."
+  if [ "$ASSUME_YES" -eq 0 ]; then
+    read -r -p "Continue? [y/N] " ans
+    [ "${ans,,}" = "y" ] || die "aborted."
+  fi
 fi
 
 # ---- 1. packages -----------------------------------------------------------
@@ -153,6 +169,18 @@ if [ "$INSTALL_ONLY" -eq 0 ]; then
   log "Ensuring NetworkManager / systemd-resolved are running..."
   systemctl enable --now NetworkManager >/dev/null 2>&1 || warn "could not start NetworkManager"
   systemctl enable --now systemd-resolved >/dev/null 2>&1 || true
+
+  # Stop NM inventing its own "Wired connection N" defaults; izzy's keyfiles are
+  # the only wired profiles this box should carry. Then delete any that already
+  # exist (e.g. the desktop install's "Wired connection 1") so they cannot
+  # compete with izzy-wan / izzy-lan or renumber themselves on a GNS3 clone.
+  log "Suppressing NetworkManager auto-default profiles and clearing strays..."
+  install -D -m0644 "$SCRIPT_DIR/deploy/NetworkManager/conf.d/00-izzy.conf" \
+    /etc/NetworkManager/conf.d/00-izzy.conf
+  nmcli general reload 2>/dev/null || systemctl reload NetworkManager 2>/dev/null || true
+  nmcli -t -f NAME connection show 2>/dev/null | grep '^Wired connection' | while read -r c; do
+    nmcli connection delete "$c" >/dev/null 2>&1 || true
+  done
 
   # Flip first so NetworkManager owns the interfaces before izzy writes keyfiles.
   if [ "$KEEP_NETWORKD" -eq 0 ]; then
