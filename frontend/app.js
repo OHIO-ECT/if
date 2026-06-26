@@ -349,7 +349,16 @@ function izzyApp() {
     removeRow(kind, idx) { this[kind].splice(idx, 1); },
     async saveResource(kind) {
       const put = { interfaces: api.putInterfaces, dhcp: api.putDhcp, dns: api.putDns, routes: api.putRoutes }[kind];
-      try { this[kind] = await put(this[kind]); this.toast(kind + " saved (staged)."); await this.refreshStatus(); }
+      try {
+        this[kind] = await put(this[kind]);
+        await this.refreshStatus();
+        // Tell the truth: only claim it's staged when the save actually changed
+        // the committed config. Otherwise the "saved (staged)" toast contradicts a
+        // Commit button that (correctly) stays dark because nothing differs.
+        this.toast(this.cfg.dirty
+          ? kind + " saved and staged - click Commit to apply."
+          : kind + " saved, but nothing changed - nothing to commit.");
+      }
       catch (e) { this.toast(this.errText(e), true); }
     },
 

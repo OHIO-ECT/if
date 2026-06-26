@@ -65,6 +65,52 @@ is_ssh_session() {
   return 1
 }
 
+# Resolve the box admin (who should get passwordless live-push). Order:
+# IZZY_SUDO_USER override -> SUDO_USER (whoever ran sudo) -> owner of the repo dir
+# (covers `setup.sh` run as raw root). Empty if only root resolves. No hardcoded
+# username, so this works on any clone under any account.
+admin_user() {
+  local u="${IZZY_SUDO_USER:-${SUDO_USER:-}}"
+  [ -n "$u" ] || u="$(stat -c %U "$SCRIPT_DIR" 2>/dev/null || true)"
+  if [ -n "$u" ] && [ "$u" != "root" ] && id "$u" >/dev/null 2>&1; then
+    printf '%s' "$u"
+  fi
+}
+
+# Install the scoped NOPASSWD drop-in so the admin can push changes live without a
+# password (the "update both repo and live" workflow). Validated with visudo before
+# it lands, so a bad template can never break sudo.
+install_sudoers() {
+  local u tmpl tmp; u="$(admin_user)"; tmpl="$SCRIPT_DIR/deploy/sudoers.d/izzy.template"
+  if [ -z "$u" ]; then
+    warn "No non-root admin user detected; set IZZY_SUDO_USER=<name> and re-run to enable"
+    warn "passwordless live-push. Skipping sudoers drop-in."
+    return 0
+  fi
+  [ -f "$tmpl" ] || { warn "missing $tmpl; skipping sudoers drop-in."; return 0; }
+  log "Installing scoped passwordless live-push sudoers for '$u'..."
+  tmp="$(mktemp)"
+  sed -e "s|__IZZY_USER__|$u|g" -e "s|__REPO_DIR__|$SCRIPT_DIR|g" -e "s|__APP_DIR__|$APP_DIR|g" \
+    "$tmpl" > "$tmp"
+  if visudo -cf "$tmp" >/dev/null 2>&1; then
+    install -m0440 -o root -g root "$tmp" /etc/sudoers.d/izzy
+    log "Passwordless live-push enabled for '$u'."
+  else
+    warn "Generated sudoers failed visudo validation; NOT installing (check the template)."
+  fi
+  rm -f "$tmp"
+}
+
+# Map the box's own hostname to loopback when it does not already resolve, so sudo
+# stops printing 'unable to resolve host <name>' on every call.
+ensure_hostname() {
+  local h; h="$(hostname 2>/dev/null || true)"
+  if [ -n "$h" ] && ! getent hosts "$h" >/dev/null 2>&1; then
+    log "Adding '$h' to /etc/hosts (silences the sudo host-resolution warning)..."
+    printf '127.0.1.1 %s\n' "$h" >> /etc/hosts
+  fi
+}
+
 # ---- preflight -------------------------------------------------------------
 [ "$(id -u)" -eq 0 ] || die "run as root: sudo ./setup.sh"
 . /etc/os-release 2>/dev/null || true
@@ -83,6 +129,8 @@ if [ "$UPDATE" -eq 1 ]; then
   systemctl daemon-reload
   systemctl restart izzy-backend
   systemctl reload nginx 2>/dev/null || systemctl restart nginx
+  ensure_hostname
+  install_sudoers
   log "Update complete. Hard-refresh the browser (Ctrl+Shift+R)."
   exit 0
 fi
@@ -186,6 +234,11 @@ install -m0644 "$SCRIPT_DIR/deploy/nginx/izzy.conf" /etc/nginx/sites-available/i
 ln -sf /etc/nginx/sites-available/izzy.conf /etc/nginx/sites-enabled/izzy.conf
 rm -f /etc/nginx/sites-enabled/default
 systemctl daemon-reload
+
+# Admin conveniences: resolve own hostname for sudo, and grant scoped passwordless
+# live-push so future repo changes can be pushed live without a password prompt.
+ensure_hostname
+install_sudoers
 
 # ---- 8. init the git config tree + tag default -----------------------------
 log "Initialising git config tree..."
