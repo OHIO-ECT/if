@@ -14,10 +14,13 @@ def test_nft_golden_default_tree():
     s = _defaults()
     out = render_nft(s.load_rules(), s.load_interfaces(), s.load_settings())
     expected = (
+        "add table inet izzy\n"
+        "delete table inet izzy\n"
         "table inet izzy {\n"
         "\tchain forward {\n"
         "\t\ttype filter hook forward priority 0; policy accept;\n"
-        '\t\tiifname "ens3" meta nfproto ipv4 counter accept comment "r-0001"  # Allow All\n'
+        '\t\tiifname "ens3" meta nfproto ipv4 ct state established,related counter accept comment "r-0003"  # Allow established/related (return traffic)\n'
+        '\t\tiifname "ens3" meta nfproto ipv4 meta l4proto icmp counter accept comment "r-0004"  # Allow ICMP\n'
         '\t\tiifname "ens4" meta nfproto ipv4 counter accept comment "r-0002"  # Allow All\n'
         '\t\tcounter drop comment "r-0099"  # Default Deny\n'
         "\t}\n"

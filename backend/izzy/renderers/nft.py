@@ -85,6 +85,12 @@ def render_nft(
     mgmt_devices = [i.device for i in interfaces if i.enabled]
 
     lines: list[str] = []
+    # Atomic replace: ensure the table exists, delete it (dropping every chain + rule),
+    # then recreate it - all in one transactional `nft -f`. Without this preamble,
+    # `nft -f` MERGES the table into the live one and the chains accumulate duplicate /
+    # stale rules on every apply (a disabled rule's old copy keeps matching traffic).
+    lines.append(f"add table {NFT_FAMILY} {NFT_TABLE}")
+    lines.append(f"delete table {NFT_FAMILY} {NFT_TABLE}")
     lines.append(f"table {NFT_FAMILY} {NFT_TABLE} {{")
 
     # forward chain - student rules

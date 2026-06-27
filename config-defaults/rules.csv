@@ -1,4 +1,6 @@
 id,interface,family,action,source,destination,protocol,dest_port,state,enabled,log,locked,description
-r-0001,WAN,ipv4,accept,,,,,,true,false,false,Allow All
+r-0003,WAN,ipv4,accept,,,,,"established,related",true,false,false,Allow established/related (return traffic)
+r-0004,WAN,ipv4,accept,,,icmp,,,true,false,false,Allow ICMP
+r-0001,WAN,ipv4,accept,,,,,,false,false,false,Allow All
 r-0002,LAN,ipv4,accept,,,,,,true,false,false,Allow All
 r-0099,any,any,drop,,,,,,true,false,true,Default Deny
