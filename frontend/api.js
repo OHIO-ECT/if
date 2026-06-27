@@ -63,6 +63,7 @@ export const api = {
   ruleset: () => req("GET", "/system/ruleset"),
   conntrack: () => req("GET", "/system/conntrack"),
   logs: () => req("GET", "/system/logs"),
+  routesTable: () => req("GET", "/system/routes"),
   status: () => req("GET", "/system/status"),
 
   // lifecycle

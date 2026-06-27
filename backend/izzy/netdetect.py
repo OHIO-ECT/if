@@ -44,7 +44,7 @@ def build_interfaces_from_nics() -> list[Interface]:
                                      ipv4_address="dhcp", description="Uplink"))
         elif idx == 1:
             result.append(Interface(name="LAN", device=device,
-                                     ipv4_address="10.0.0.1/24", description="Internal network"))
+                                     ipv4_address="10.0.0.254/24", description="Internal network"))
         else:
             n = idx - 1
             result.append(Interface(name=f"OPT{n}", device=device,

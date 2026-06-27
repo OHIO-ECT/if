@@ -207,7 +207,7 @@ if [ "$INSTALL_ONLY" -eq 0 ]; then
   warn "setup.sh will RECONFIGURE this box's networking and firewall:"
   warn "  * ALL NetworkManager \"Wired connection *\" profiles will be DELETED."
   warn "  * ${WAN_DEV}  ->  WAN : DHCP client (address from the upstream network)."
-  warn "  * ${LAN_DEV}  ->  LAN : static 10.0.0.1/24, DHCP pool 10.0.0.100-10.0.0.200, NAT to WAN."
+  warn "  * ${LAN_DEV}  ->  LAN : static 10.0.0.254/24, DHCP pool 10.0.0.100-10.0.0.200, NAT to WAN."
   warn "  * systemd-resolved stub off (frees :53 for dnsmasq); a live nftables firewall applied."
   warn "  If those are not the right cards, fix the WAN/LAN Device in the Web UI after setup."
   if is_ssh_session; then

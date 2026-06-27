@@ -83,6 +83,42 @@ def conntrack() -> dict:
     return {"available": True, "entries": entries}
 
 
+@router.get("/routes")
+def routes() -> dict:
+    """The live kernel routing table - the routes actually in play.
+
+    Read-only, distinct from the Routing page editor (which only manages user static
+    routes in routes.csv). Surfaces the default route (from the WAN interface gateway),
+    the kernel connected routes (auto-created from interface IPs), and any static
+    routes - each tagged with a `kind` and its logical interface name.
+    """
+    rc, out, _ = _run(["ip", "-json", "route", "show"])
+    if rc != 0:
+        return {"available": False, "entries": []}
+    try:
+        raw = json.loads(out)
+    except json.JSONDecodeError:
+        return {"available": False, "entries": []}
+    dev_to_name = {i.device: i.name for i in CsvStore().load_interfaces() if i.device}
+    entries = []
+    for r in raw:
+        dst = r.get("dst", "")
+        gw = r.get("gateway")
+        dev = r.get("dev", "")
+        kind = "default" if dst == "default" else ("connected" if not gw else "static")
+        entries.append({
+            "destination": dst or "default",
+            "gateway": gw or "",
+            "device": dev,
+            "interface": dev_to_name.get(dev, ""),
+            "source": r.get("prefsrc", ""),
+            "protocol": r.get("protocol", ""),
+            "metric": r.get("metric", ""),
+            "kind": kind,
+        })
+    return {"available": True, "entries": entries}
+
+
 @router.get("/logs")
 def logs(lines: int = 200) -> dict:
     """Tail kernel/journald log lines emitted by rules with log=true."""

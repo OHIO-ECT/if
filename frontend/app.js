@@ -40,6 +40,7 @@ function izzyApp() {
     convOpen: false,
     convX: 240,
     convY: 76,
+    effectiveRoutes: [],
     editing: null,
     form: {},
     formError: "",
@@ -386,13 +387,19 @@ function izzyApp() {
       addEventListener("mouseup", up);
     },
 
+    // Live kernel routing table for the read-only "Effective routes" panel.
+    async loadEffectiveRoutes() {
+      try { this.effectiveRoutes = (await api.routesTable()).entries || []; }
+      catch (e) { this.effectiveRoutes = []; }
+    },
+
     setView(v) {
       this.view = v;
       if (v === "observe") this.loadObserve();
       if (v === "interfaces") this.loadResource("interfaces");
       if (v === "dhcp") this.loadResource("dhcp");
       if (v === "dns") this.loadResource("dns");
-      if (v === "routes") this.loadResource("routes");
+      if (v === "routes") { this.loadResource("routes"); this.loadEffectiveRoutes(); }
     },
 
     toast(msg, err = false) {

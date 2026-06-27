@@ -16,7 +16,7 @@ Then open `http://<box-ip>/` and sign in with `itsclass` / `class115#`.
 
 `setup.sh` installs and configures everything (nginx, the Python backend, dnsmasq, nftables, NetworkManager, the config tree, services) and is idempotent. It is meant for a disposable GNS3 VM: by default it frees port 53 from systemd-resolved, hands interface management to NetworkManager, and applies a live firewall. Run it with `--install-only` to skip the live/destructive parts.
 
-Wire GNS3 so the **first NIC is the WAN uplink** (DHCP) and the **second NIC is the LAN** (static `10.0.0.1/24`); `setup.sh` maps logical WAN/LAN onto the first two NICs in order.
+Wire GNS3 so the **first NIC is the WAN uplink** (DHCP) and the **second NIC is the LAN** (static `10.0.0.254/24`); `setup.sh` maps logical WAN/LAN onto the first two NICs in order.
 
 ## How it works
 

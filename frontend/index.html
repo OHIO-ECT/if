@@ -61,9 +61,6 @@
           <button class="menu-item" role="menuitem" @click="openConventions(); open=false">
             <span class="mi-ic">📋</span><span>Network Conventions</span>
           </button>
-          <a class="menu-item" role="menuitem" href="/api/v1/docs" target="_blank" rel="noopener" @click="open=false">
-            <span class="mi-ic">🔌</span><span>API reference</span>
-          </a>
           <button class="menu-item" role="menuitem" @click="showAbout=true; open=false">
             <span class="mi-ic">ℹ️</span><span>About</span>
           </button>
@@ -269,7 +266,11 @@
             <tbody>
               <template x-for="(s,idx) in dhcp" :key="idx">
                 <tr>
-                  <td><input x-model="s.interface" size="5" /></td>
+                  <td>
+                    <select x-model="s.interface">
+                      <template x-for="i in interfaces" :key="i.name"><option :value="i.name" x-text="i.name"></option></template>
+                    </select>
+                  </td>
                   <td><input x-model="s.range_start" size="12" class="mono" /></td>
                   <td><input x-model="s.range_end" size="12" class="mono" /></td>
                   <td><input x-model="s.lease_time" size="4" /></td>
@@ -283,7 +284,7 @@
             </tbody>
           </table>
           <div class="row" style="margin-top:10px">
-            <button class="btn sm" @click="addRow('dhcp',{interface:'LAN',range_start:'',range_end:'',lease_time:'12h',gateway:'',dns:'',enabled:true,description:''})">+ Row</button>
+            <button class="btn" @click="addRow('dhcp',{interface:'LAN',range_start:'',range_end:'',lease_time:'12h',gateway:'',dns:'',enabled:true,description:''})">+ Row</button>
             <button class="btn primary" @click="saveResource('dhcp')">Save</button>
           </div>
         </div>
@@ -310,15 +311,47 @@
             </tbody>
           </table>
           <div class="row" style="margin-top:10px">
-            <button class="btn sm" @click="addRow('dns',{type:'upstream',name:'',address:'',enabled:true,description:''})">+ Row</button>
+            <button class="btn" @click="addRow('dns',{type:'upstream',name:'',address:'',enabled:true,description:''})">+ Row</button>
             <button class="btn primary" @click="saveResource('dns')">Save</button>
           </div>
         </div>
 
-        <!-- ===== ROUTES ===== -->
+        <!-- ===== ROUTING ===== -->
         <div x-show="view==='routes'">
-          <h2 class="section-title">Static routes</h2>
-          <p class="section-sub">Rendered into NetworkManager.</p>
+          <h2 class="section-title">Routing</h2>
+          <p class="section-sub">The live routing table actually in play, plus the static routes you add.</p>
+
+          <!-- Effective routes (live, read-only) -->
+          <div class="zone" style="border-radius:10px;margin-bottom:18px">
+            <div class="row" style="justify-content:space-between;margin-bottom:10px">
+              <strong>Effective routes (live)</strong>
+              <button class="btn sm" @click="loadEffectiveRoutes()">↻ Refresh</button>
+            </div>
+            <table class="rules">
+              <thead><tr><th>Kind</th><th>Destination</th><th>Gateway</th><th>Interface</th><th>Source</th><th>Proto</th><th>Metric</th></tr></thead>
+              <tbody>
+                <template x-for="(r,idx) in effectiveRoutes" :key="idx">
+                  <tr>
+                    <td><span class="route-kind" :class="'rk-'+r.kind" x-text="r.kind"></span></td>
+                    <td class="mono" x-text="r.destination"></td>
+                    <td class="mono" x-text="r.gateway || '-'"></td>
+                    <td x-text="r.interface ? (r.interface + ' (' + r.device + ')') : r.device"></td>
+                    <td class="mono" x-text="r.source || '-'"></td>
+                    <td x-text="r.protocol || '-'"></td>
+                    <td x-text="(r.metric === '' || r.metric === null) ? '-' : r.metric"></td>
+                  </tr>
+                </template>
+                <template x-if="!effectiveRoutes.length">
+                  <tr><td colspan="7" style="color:var(--muted)">No routes reported (or the ip tool is unavailable).</td></tr>
+                </template>
+              </tbody>
+            </table>
+            <p class="section-sub" style="margin:8px 0 0">Read-only. The <strong>default</strong> route comes from the WAN interface gateway (Interfaces page); <strong>connected</strong> routes are automatic from each interface IP. Only the static routes below are editable here.</p>
+          </div>
+
+          <!-- Static routes (editable) -->
+          <h3 style="margin:0 0 4px">Static routes</h3>
+          <p class="section-sub">Extra routes you add, rendered into NetworkManager.</p>
           <table class="rules">
             <thead><tr><th>Destination</th><th>Gateway</th><th>Interface</th><th>On</th><th>Desc</th><th></th></tr></thead>
             <tbody>
@@ -335,7 +368,7 @@
             </tbody>
           </table>
           <div class="row" style="margin-top:10px">
-            <button class="btn sm" @click="addRow('routes',{destination:'',gateway:'',interface:'LAN',enabled:true,description:''})">+ Row</button>
+            <button class="btn" @click="addRow('routes',{destination:'',gateway:'',interface:'LAN',enabled:true,description:''})">+ Row</button>
             <button class="btn primary" @click="saveResource('routes')">Save</button>
           </div>
         </div>
@@ -449,7 +482,7 @@
         <ol class="conv-list">
           <li>Default Gateway (Router) will use the <strong>last usable address</strong> in the IP Network.</li>
           <li>All other static assigned IPs (including other routers that are not the default gateway) <strong>start at the beginning of the range</strong>.</li>
-          <li>DHCP pools between the statically addressed clients and the Default Gateway.</li>
+          <li>DHCP pools are between the statically addressed clients and the Default Gateway.</li>
           <li>Unless stated otherwise, use the following DNS Name servers:
             <span class="conv-dns">132.235.9.75</span>, <span class="conv-dns">132.235.200.41</span>.</li>
         </ol>
