@@ -8,10 +8,22 @@ doubles as a map into the code.
 
 ## Remaining
 
-Nothing formally queued - the backlog is clear. The most recent ship is **U3**
-(the upper-right **Main Menu** with Settings / Docs / About / Sign out, plus the
-title-bar cleanup), following **A2** (in-page login instead of the browser's
-native Basic-auth dialog) and **U2** (the honest save toast).
+Queued by the user on 2026-06-27 as the next batch (specs captured verbatim in the
+Notes); not yet built. Two rows (**F3**, **N6**) change shipped defaults / live
+behavior and carry open questions flagged below - resolve those before building.
+
+| ID | Feature | Tier | Notes |
+| --- | --- | --- | --- |
+| F3 | WAN default rules: disable (not delete) Allow All, add an ICMP-allow above it | S | (User item 1.) Re-seed the shipped defaults so **WAN** does not ship wide open: **disable** (keep, do not remove) WAN's per-interface "Allow All" row, and **insert an ICMP-allow row directly above it** so a student can ping the box and confirm basic reachability while the rest of WAN ingress falls through to the Default Deny. Touches the seeded [config-defaults/rules.csv](config-defaults/) and the live `/etc/izzy/config/rules.csv` (durable + live). **Open question**: pinging the firewall ITSELF is input-chain (anti-lockout already permits management/ICMP to the box) while student rules compile into the `forward` chain - confirm whether "ping the firewall" means ICMP TO the box (already allowed) or ICMP forwarded THROUGH the WAN, and scope/place the rule accordingly. |
+| U4 | Rules page: move the "All" tab to the right of the rules list, above "+ Add rule" | S | (User item 2.) In the Rules view tab bar ([index.html](frontend/index.html) `.tabs` / [app.js](frontend/app.js) `activeIface` / `ifaceTabs`), relocate the **All** tab to the right-hand side, sitting above the "+ Add rule" button (this also shifts the WAN tab's position). Layout only; the per-interface filtering logic is unchanged. |
+| U5 | Rules page: default the selected tab to WAN (not All) | S | (User item 3.) Initial `activeIface` becomes **WAN** instead of `'all'` - "All" stays available but is a confusing landing tab for new users. [app.js](frontend/app.js) initial state + first-load tab logic. |
+| U6 | Main Menu: "Lab Network Conventions" entry opening a new window | M | (User item 4.) Add a Main Menu item **Lab Network Conventions** that opens a new browser window to a static page (e.g. `frontend/conventions.html`, served like the rest of the UI), mirroring the Docs link. Verbatim content: *"Lab Network Conventions (aka Local Best Practices). These conventions MUST be used for IP address assignment and are in effect for all assignments for the entire semester. A. Default Gateway (Router) will use the last usable address in the IP network. B. All other static-assigned IPs (including non-gateway routers) start at the beginning of the range. C. DHCP pools between the statically addressed clients and the Default Gateway. D. Unless stated otherwise, use DNS name servers 132.235.9.75 and 132.235.200.41."* |
+| U7 | Docs URL restructure: free `/docs` for project documentation, move Swagger under `/api` | M | (User question 2026-06-27, "is it standard?": yes - common convention.) FastAPI defaults its interactive Swagger to `/docs`; when a project also ships human docs the standard split is **`/docs` = project/user documentation** (guides, the **U6** Lab Network Conventions, teaching material) and **`/api/docs`** (or `/api/v1/docs`, most self-consistent since the API lives under `/api/v1`) **= the Swagger/OpenAPI API reference**. Change set: FastAPI `docs_url` / `openapi_url` / `redoc_url` in [main.py](backend/izzy/main.py); the nginx `location = /docs` + `/openapi.json` proxies in [deploy/nginx/izzy.conf](deploy/nginx/izzy.conf); and the Main Menu - the current single **Docs** item (just pointed at `/docs` = Swagger in **U3**) splits into **Docs** (project) + an **API reference** link (or relabel). Pairs with **U6**. |
+| N6 | Default config follows the Lab Network Conventions (pairs with U6) | M | (User item 5.) Re-seed the shipped defaults so a fresh box already obeys the conventions: LAN gateway = the **last usable** address of its network (e.g. 10.0.0.254/24, not .1), other statics from the start of the range, the DHCP pool between the statics and the gateway, and default DNS = **132.235.9.75 + 132.235.200.41**. Touches [config-defaults/](config-defaults/) (`interfaces.csv`, `dhcp.csv`, `dns.csv`) + the live tree + any setup.sh seed/warnings that cite 10.0.0.1. **Open questions**: (a) moving the LAN gateway off 10.0.0.1 ripples into the DHCP pool bounds, the management/anti-lockout expectations, and docs/README that cite 10.0.0.1/24; (b) the current default DNS is **132.235.75.9** whereas the convention text says **132.235.9.75** - confirm the correct octet order before reseeding. |
+
+Shipped so far - the most recent ship is **U3** (the upper-right **Main Menu** with
+Settings / Docs / About / Sign out, plus the title-bar cleanup), following **A2**
+(in-page login) and **U2** (the honest save toast).
 
 ## Deferred
 
