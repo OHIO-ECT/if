@@ -114,7 +114,7 @@
 
           <div class="tabs">
             <template x-for="i in ifaceTabs" :key="i.name">
-              <button class="tab" :class="[zoneClass(i.name), {active: activeIface===i.name}]" @click="activeIface=i.name" x-text="i.name"></button>
+              <button class="tab" :class="[zoneClass(i.name), activeIface===i.name ? 'active' : '']" @click="activeIface=i.name" x-text="i.name"></button>
             </template>
             <button class="tab all" :class="{active: activeIface==='all'}" @click="activeIface='all'" style="margin-left:auto">All</button>
           </div>
