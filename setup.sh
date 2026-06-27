@@ -111,6 +111,57 @@ ensure_hostname() {
   fi
 }
 
+# Drop an "Izzy Firewall" launcher on the admin's desktop that opens the default
+# browser to the web UI, using the app's own logo (frontend/assets/logo.png) as the
+# icon. Best-effort: the file is always written, while GNOME-trust steps that need a
+# live login session are allowed to fail without aborting setup.
+install_desktop_icon() {
+  local u home uid grp desktop dst icon="$APP_DIR/frontend/assets/logo.png"
+  u="$(admin_user)"
+  if [ -z "$u" ]; then
+    warn "No admin user detected; skipping desktop launcher."
+    return 0
+  fi
+  home="$(getent passwd "$u" | cut -d: -f6)"
+  if [ -z "$home" ] || [ ! -d "$home" ]; then
+    warn "No home directory for '$u'; skipping desktop launcher."
+    return 0
+  fi
+  uid="$(id -u "$u")"; grp="$(id -gn "$u")"
+
+  # Resolve the localized Desktop dir from the user's own XDG config (runuser does
+  # not set HOME, so pass it); fall back to ~/Desktop.
+  desktop="$(runuser -u "$u" -- env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" \
+    xdg-user-dir DESKTOP 2>/dev/null || true)"
+  [ -n "$desktop" ] || desktop="$home/Desktop"
+  install -d -o "$u" -g "$grp" "$desktop"
+
+  dst="$desktop/izzy-firewall.desktop"
+  cat > "$dst" <<EOF
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Izzy Firewall
+Comment=Open the Izzy Firewall web UI in the default browser
+Exec=xdg-open http://localhost/
+Icon=$icon
+Terminal=false
+Categories=Network;
+StartupNotify=true
+EOF
+  chmod 0755 "$dst"
+  chown "$u":"$grp" "$dst"
+
+  # GNOME flags launchers it does not trust as "Untrusted"; clearing that needs the
+  # executable bit (set above) AND trusted metadata written through the user's
+  # session bus. Best-effort - the user can also right-click > Allow Launching.
+  runuser -u "$u" -- env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+    gio set "$dst" metadata::trusted true >/dev/null 2>&1 || true
+
+  log "Desktop launcher installed for '$u' -> $dst (opens http://localhost/)."
+}
+
 # ---- preflight -------------------------------------------------------------
 [ "$(id -u)" -eq 0 ] || die "run as root: sudo ./setup.sh"
 . /etc/os-release 2>/dev/null || true
@@ -131,6 +182,7 @@ if [ "$UPDATE" -eq 1 ]; then
   systemctl reload nginx 2>/dev/null || systemctl restart nginx
   ensure_hostname
   install_sudoers
+  install_desktop_icon
   log "Update complete. Hard-refresh the browser (Ctrl+Shift+R)."
   exit 0
 fi
@@ -176,6 +228,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq \
   nginx python3-venv python3-pip conntrack dnsmasq nftables network-manager git curl ca-certificates \
+  xdg-utils xdg-user-dirs \
   >/dev/null
 log "Packages installed."
 
@@ -235,10 +288,11 @@ ln -sf /etc/nginx/sites-available/izzy.conf /etc/nginx/sites-enabled/izzy.conf
 rm -f /etc/nginx/sites-enabled/default
 systemctl daemon-reload
 
-# Admin conveniences: resolve own hostname for sudo, and grant scoped passwordless
-# live-push so future repo changes can be pushed live without a password prompt.
+# Admin conveniences: resolve own hostname for sudo, grant scoped passwordless
+# live-push, and drop a browser launcher for the web UI on the admin's desktop.
 ensure_hostname
 install_sudoers
+install_desktop_icon
 
 # ---- 8. init the git config tree + tag default -----------------------------
 log "Initialising git config tree..."
