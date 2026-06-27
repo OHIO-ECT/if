@@ -36,6 +36,7 @@ function izzyApp() {
     devices: [],
 
     showModal: false,
+    showAbout: false,
     editing: null,
     form: {},
     formError: "",

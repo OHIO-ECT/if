@@ -39,8 +39,30 @@
       </div>
       <span class="badge" x-show="!cfg.apply_live" style="color:var(--warn);border-color:var(--warn)">dev / no-apply</span>
       <div class="spacer"></div>
-      <span class="who">config v<span x-text="cfg.version"></span> · <span x-text="user"></span></span>
-      <button class="btn sm ghost" @click="logout()">Sign out</button>
+
+      <!-- Main Menu (hamburger), upper-right -->
+      <div class="mainmenu" x-data="{ open: false }" @keydown.escape.window="open=false">
+        <button class="menu-btn" :class="{ open }" @click="open=!open"
+                title="Main Menu" aria-label="Main Menu" aria-haspopup="menu"
+                :aria-expanded="open ? 'true' : 'false'">&#9776;</button>
+        <div class="menu-drawer" x-show="open" x-cloak @click.outside="open=false"
+             role="menu" aria-label="Main Menu">
+          <div class="menu-head">Main Menu</div>
+          <button class="menu-item" role="menuitem" @click="setView('settings'); open=false">
+            <span class="mi-ic">⚙️</span><span>Settings</span>
+          </button>
+          <a class="menu-item" role="menuitem" href="/docs" target="_blank" rel="noopener" @click="open=false">
+            <span class="mi-ic">📖</span><span>Docs</span><small>opens a new window</small>
+          </a>
+          <button class="menu-item" role="menuitem" @click="showAbout=true; open=false">
+            <span class="mi-ic">ℹ️</span><span>About</span>
+          </button>
+          <div class="menu-sep"></div>
+          <button class="menu-item" role="menuitem" @click="logout()">
+            <span class="mi-ic">🚪</span><span>Sign out</span>
+          </button>
+        </div>
+      </div>
     </div>
 
     <div class="layout">
@@ -65,10 +87,6 @@
         </button>
         <button class="navcard" :class="{active: view==='routes'}" @click="setView('routes')">
           <span>Routes <small>static</small></span><span class="ic">🧭</span>
-        </button>
-        <div class="heading">System</div>
-        <button class="navcard" :class="{active: view==='settings'}" @click="setView('settings')">
-          <span>Settings <small>IPv6 · lifecycle</small></span><span class="ic">⚙️</span>
         </button>
       </nav>
 
@@ -378,6 +396,34 @@
         <div class="row" style="justify-content:flex-end;margin-top:12px">
           <button class="btn ghost" @click="showModal=false">Cancel</button>
           <button class="btn primary" @click="saveRule()" x-text="editing ? 'Save' : 'Add rule'"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== ABOUT MODAL ===== -->
+    <div class="modal-bg" x-show="showAbout" @click.self="showAbout=false" x-cloak>
+      <div class="modal about-modal">
+        <div class="about-head">
+          <img src="assets/logo.png" class="brand-img lg" alt="Izzy Firewall logo" />
+          <div>
+            <h3 style="margin:0">Izzy Firewall</h3>
+            <div class="about-sub">A router that can say no.</div>
+          </div>
+        </div>
+        <p class="about-desc">
+          A teaching firewall for university networking labs - Ohio University,
+          McClure School of Emerging Communication Technologies.
+        </p>
+        <div class="about-credit">
+          <div class="about-label">Created by</div>
+          <div class="about-author">Dr. Douglas R. Bowie</div>
+        </div>
+        <p class="about-repo">
+          <a href="https://github.com/OHIO-ECT/if" target="_blank" rel="noopener">github.com/OHIO-ECT/if</a>
+        </p>
+        <p class="about-copyright">&copy; 2026 Douglas R. Bowie. All rights reserved.</p>
+        <div class="row" style="justify-content:flex-end;margin-top:6px">
+          <button class="btn primary" @click="showAbout=false">Close</button>
         </div>
       </div>
     </div>
