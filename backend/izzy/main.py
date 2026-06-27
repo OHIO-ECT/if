@@ -43,6 +43,11 @@ app = FastAPI(
     version="1.0.0",
     description="A teaching firewall: CSV intent compiled to live nftables/dnsmasq/NetworkManager.",
     lifespan=lifespan,
+    # The interactive API reference lives under /api/v1 (reachable through the existing
+    # nginx /api/v1/ proxy), freeing the top-level /docs for project documentation.
+    docs_url="/api/v1/docs",
+    redoc_url="/api/v1/redoc",
+    openapi_url="/api/v1/openapi.json",
 )
 app.include_router(api_router)
 

@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Lab Network Conventions - Izzy Firewall</title>
+  <link rel="icon" type="image/png" href="assets/logo.png" />
+  <style>
+    :root { --green:#00694e; --green-dark:#004e3a; --green-soft:#e7f1ed; --bg:#f6f5f0;
+            --panel:#fff; --border:#d9d6cf; --text:#1f2a26; --muted:#6b746f;
+            --sans:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+            --mono:"JetBrains Mono","DejaVu Sans Mono",Consolas,monospace; }
+    * { box-sizing: border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:var(--sans);
+           line-height:1.55; padding:32px 18px; }
+    .wrap { max-width:760px; margin:0 auto; background:var(--panel);
+            border:1px solid var(--border); border-top:4px solid var(--green);
+            border-radius:12px; padding:28px 32px; }
+    .head { display:flex; align-items:center; gap:14px; margin-bottom:6px; }
+    .head img { height:48px; width:48px; border-radius:10px; }
+    h1 { color:var(--green); font-size:22px; margin:0; }
+    .subtitle { color:var(--muted); font-size:14px; margin:2px 0 18px; }
+    .lede { background:var(--green-soft); border:1px solid #bcd9cd; border-radius:8px;
+            padding:12px 14px; color:var(--green-dark); font-weight:600; margin-bottom:22px; }
+    ol.conventions { list-style:none; counter-reset:c; padding:0; margin:0; }
+    ol.conventions > li { counter-increment:c; position:relative;
+            padding:14px 14px 14px 56px; border:1px solid var(--border);
+            border-radius:8px; margin-bottom:12px; }
+    ol.conventions > li::before { content:counter(c, upper-alpha); position:absolute;
+            left:14px; top:12px; width:28px; height:28px; border-radius:7px;
+            background:var(--green); color:#fff; font-weight:700; display:flex;
+            align-items:center; justify-content:center; }
+    .dns { font-family:var(--mono); font-weight:700; color:var(--green-dark); }
+    .foot { color:var(--muted); font-size:12px; margin-top:20px; border-top:1px solid var(--border); padding-top:14px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="head">
+      <img src="assets/logo.png" alt="Izzy Firewall logo" />
+      <h1>Lab Network Conventions</h1>
+    </div>
+    <div class="subtitle">aka Local Best Practices</div>
+
+    <div class="lede">
+      These conventions MUST be used for IP address assignment. These conventions
+      will be in effect for all assignments for the entire semester.
+    </div>
+
+    <ol class="conventions">
+      <li>Default Gateway (Router) will use the <strong>last usable address</strong> in the IP Network.</li>
+      <li>All other static assigned IPs (including other routers that are not the default gateway) <strong>start at the beginning of the range</strong>.</li>
+      <li>DHCP pools between the statically addressed clients and the Default Gateway.</li>
+      <li>Unless stated otherwise, use the following DNS Name servers:
+        <span class="dns">132.235.9.75</span>, <span class="dns">132.235.200.41</span>.</li>
+    </ol>
+
+    <div class="foot">Izzy Firewall - Ohio University, McClure School of Emerging Communication Technologies.</div>
+  </div>
+</body>
+</html>

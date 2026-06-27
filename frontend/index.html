@@ -51,8 +51,18 @@
           <button class="menu-item" role="menuitem" @click="setView('settings'); open=false">
             <span class="mi-ic">⚙️</span><span>Settings</span>
           </button>
-          <a class="menu-item" role="menuitem" href="/docs" target="_blank" rel="noopener" @click="open=false">
+          <button class="menu-item" role="menuitem" @click="setView('observe'); open=false">
+            <span class="mi-ic">📊</span><span>Observe</span>
+          </button>
+          <div class="menu-sep"></div>
+          <a class="menu-item" role="menuitem" href="/docs/" target="_blank" rel="noopener" @click="open=false">
             <span class="mi-ic">📖</span><span>Docs</span>
+          </a>
+          <button class="menu-item" role="menuitem" @click="popout('/conventions.html','izzyConventions'); open=false">
+            <span class="mi-ic">📋</span><span>Lab Network Conventions</span>
+          </button>
+          <a class="menu-item" role="menuitem" href="/api/v1/docs" target="_blank" rel="noopener" @click="open=false">
+            <span class="mi-ic">🔌</span><span>API reference</span>
           </a>
           <button class="menu-item" role="menuitem" @click="showAbout=true; open=false">
             <span class="mi-ic">ℹ️</span><span>About</span>
@@ -72,13 +82,7 @@
         <button class="navcard" :class="{active: view==='rules'}" @click="setView('rules')">
           <span>Rules <small>forward chain</small></span><span class="ic">🛡️</span>
         </button>
-        <button class="navcard" :class="{active: view==='observe'}" @click="setView('observe')">
-          <span>Observe <small>counters · logs · state</small></span><span class="ic">📊</span>
-        </button>
         <div class="heading">Network</div>
-        <button class="navcard" :class="{active: view==='interfaces'}" @click="setView('interfaces')">
-          <span>Interfaces <small>name → device</small></span><span class="ic">🔌</span>
-        </button>
         <button class="navcard" :class="{active: view==='dhcp'}" @click="setView('dhcp')">
           <span>DHCP <small>dnsmasq scopes</small></span><span class="ic">📡</span>
         </button>
@@ -87,6 +91,9 @@
         </button>
         <button class="navcard" :class="{active: view==='routes'}" @click="setView('routes')">
           <span>Routes <small>static</small></span><span class="ic">🧭</span>
+        </button>
+        <button class="navcard" :class="{active: view==='interfaces'}" @click="setView('interfaces')">
+          <span>Interfaces <small>name → device</small></span><span class="ic">🔌</span>
         </button>
       </nav>
 
@@ -100,10 +107,10 @@
           <div class="banner">🔒 Management access to IF (web UI &amp; SSH) is always permitted on every interface - you cannot firewall yourself out.</div>
 
           <div class="tabs">
-            <button class="tab all" :class="{active: activeIface==='all'}" @click="activeIface='all'">All</button>
             <template x-for="i in ifaceTabs" :key="i.name">
               <button class="tab" :class="[zoneClass(i.name), {active: activeIface===i.name}]" @click="activeIface=i.name" x-text="i.name"></button>
             </template>
+            <button class="tab all" :class="{active: activeIface==='all'}" @click="activeIface='all'" style="margin-left:auto">All</button>
           </div>
 
           <div class="zone" :class="zoneClass(activeIface)">

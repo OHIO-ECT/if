@@ -15,7 +15,7 @@ function izzyApp() {
     counters: {},
     interfaces: [],
     settings: { ipv6_enabled: false, nat_enabled: true, commit_confirm_timeout: 120 },
-    activeIface: "all",
+    activeIface: "WAN",
 
     cfg: { dirty: false, pending_confirm: null, deadline: null, version: "", apply_live: true },
     countdown: 0,
@@ -361,6 +361,13 @@ function izzyApp() {
           : kind + " saved, but nothing changed - nothing to commit.");
       }
       catch (e) { this.toast(this.errText(e), true); }
+    },
+
+    // Open a URL in a moveable, resizeable child window (popup), not a new tab.
+    // Passing width/height makes browsers spawn a separate window rather than a tab.
+    popout(url, name = "izzyWin", w = 820, h = 680) {
+      const win = window.open(url, name, `width=${w},height=${h},resizable=yes,scrollbars=yes`);
+      if (win) win.focus();
     },
 
     setView(v) {
