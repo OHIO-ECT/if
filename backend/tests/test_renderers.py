@@ -1,7 +1,7 @@
 """Golden-file tests for the pure renderers."""
 
 from izzy import config
-from izzy.models import Interface, Rule, Settings
+from izzy.models import Interface, NatMasq, PortForward, Rule, Settings
 from izzy.renderers import render_dnsmasq, render_networkmanager, render_nft
 from izzy.store import CsvStore
 
@@ -12,7 +12,8 @@ def _defaults() -> CsvStore:
 
 def test_nft_golden_default_tree():
     s = _defaults()
-    out = render_nft(s.load_rules(), s.load_interfaces(), s.load_settings())
+    out = render_nft(s.load_rules(), s.load_interfaces(), s.load_settings(),
+                     s.load_portforwards(), s.load_natmasq())
     expected = (
         "add table inet izzy\n"
         "delete table inet izzy\n"
@@ -37,11 +38,29 @@ def test_nft_golden_default_tree():
         "\n"
         "\tchain postrouting {\n"
         "\t\ttype nat hook postrouting priority srcnat; policy accept;\n"
-        '\t\tmeta nfproto ipv4 oifname "ens3" counter masquerade comment "nat"\n'
+        '\t\tmeta nfproto ipv4 oifname "ens3" ip saddr 10.0.0.0/24 counter masquerade comment "nat"\n'
         "\t}\n"
         "}\n"
     )
     assert out == expected
+
+
+def test_nft_portforward_dnat_and_forward_accept():
+    ifaces = [
+        Interface(name="WAN", device="ens3", ipv4_address="dhcp"),
+        Interface(name="LAN", device="ens4", ipv4_address="10.0.0.254/24"),
+    ]
+    rules = [Rule(id="r-0099", interface="any", family="any", action="drop", locked=True)]
+    pf = [PortForward(interface="WAN", protocol="tcp", external_port="8080",
+                      internal_ip="10.0.0.5", internal_port="80")]
+    out = render_nft(rules, ifaces, Settings(), pf)
+    # DNAT in prerouting...
+    assert "chain prerouting" in out
+    assert 'iifname "ens3" meta nfproto ipv4 tcp dport 8080 dnat ip to 10.0.0.5:80' in out
+    # ...plus a forward accept for the post-DNAT packet, so it survives the Default Deny.
+    assert 'iifname "ens3" meta nfproto ipv4 ip daddr 10.0.0.5 tcp dport 80 counter accept comment "pf-fwd"' in out
+    # No port forwards => no prerouting chain.
+    assert "prerouting" not in render_nft(rules, ifaces, Settings(), [])
 
 
 def test_nft_nat_masquerade_toggle():
@@ -50,12 +69,16 @@ def test_nft_nat_masquerade_toggle():
         Interface(name="LAN", device="ens4", ipv4_address="10.0.0.1/24"),
     ]
     rules = [Rule(id="r-0099", interface="any", family="any", action="drop", locked=True)]
-    on = render_nft(rules, ifaces, Settings(nat_enabled=True))
+    nm = [NatMasq(network="10.0.0.0/24")]
+    on = render_nft(rules, ifaces, Settings(nat_enabled=True), None, nm)
     assert "chain postrouting" in on
-    assert 'meta nfproto ipv4 oifname "ens3" counter masquerade comment "nat"' in on
-    off = render_nft(rules, ifaces, Settings(nat_enabled=False))
+    assert 'meta nfproto ipv4 oifname "ens3" ip saddr 10.0.0.0/24 counter masquerade comment "nat"' in on
+    # master toggle off -> no masquerade even with a listed network.
+    off = render_nft(rules, ifaces, Settings(nat_enabled=False), None, nm)
     assert "postrouting" not in off
-    assert "masquerade" not in off
+    # enabled but no networks listed -> nothing is masqueraded.
+    none = render_nft(rules, ifaces, Settings(nat_enabled=True), None, [])
+    assert "masquerade" not in none
 
 
 def test_nft_complex_rule_tokens():

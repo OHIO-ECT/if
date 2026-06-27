@@ -80,6 +80,9 @@
           <span>Rules</span><span class="ic">🛡️</span>
         </button>
         <div class="heading">Network</div>
+        <button class="navcard" :class="{active: view==='nat'}" @click="setView('nat')">
+          <span>NAT</span><span class="ic">🔀</span>
+        </button>
         <button class="navcard" :class="{active: view==='dhcp'}" @click="setView('dhcp')">
           <span>DHCP</span><span class="ic">📡</span>
         </button>
@@ -282,6 +285,72 @@
           </div>
         </div>
 
+        <!-- ===== NAT ===== -->
+        <div x-show="view==='nat'">
+          <h2 class="section-title">NAT</h2>
+          <p class="section-sub">Source NAT (masquerade) so inside clients reach the uplink, and destination NAT (port forwarding / redirection) to expose an internal service.</p>
+
+          <div class="zone" style="border-radius:10px;margin-bottom:16px">
+            <div class="kv">
+              <span><strong>NAT (masquerade)</strong><br><small style="color:var(--muted)">Source-NAT the networks below out the WAN so they reach the uplink. Apply to take effect.</small></span>
+              <button class="pill" :class="settings.nat_enabled?'on':'off'" @click="setNat(!settings.nat_enabled)" x-text="settings.nat_enabled?'enabled':'disabled'"></button>
+            </div>
+            <div style="margin-top:14px" :style="settings.nat_enabled ? '' : 'opacity:.5'">
+              <strong style="font-size:13px">Networks to NAT</strong>
+              <p class="section-sub" style="margin:2px 0 8px">Only these source networks are masqueraded. Empty = nothing is NATed.</p>
+              <table class="rules">
+                <thead><tr><th>Network (CIDR)</th><th>On</th><th>Description</th><th></th></tr></thead>
+                <tbody>
+                  <template x-for="(m,idx) in natmasq" :key="idx">
+                    <tr>
+                      <td><input x-model="m.network" size="16" class="mono" placeholder="10.0.0.0/24" /></td>
+                      <td><input type="checkbox" x-model="m.enabled" /></td>
+                      <td><input x-model="m.description" size="14" /></td>
+                      <td><button class="btn sm danger" @click="removeRow('natmasq',idx)">✕</button></td>
+                    </tr>
+                  </template>
+                  <template x-if="!natmasq.length">
+                    <tr><td colspan="4" style="color:var(--muted)">No networks - nothing is masqueraded.</td></tr>
+                  </template>
+                </tbody>
+              </table>
+              <div class="row" style="margin-top:10px">
+                <button class="btn" @click="addRow('natmasq',{network:'',enabled:true,description:''})">+ Row</button>
+                <button class="btn primary" @click="saveResource('natmasq')">Save</button>
+              </div>
+            </div>
+          </div>
+
+          <h3 style="margin:0 0 4px">Port forwarding / redirection</h3>
+          <p class="section-sub">Forward an external port to an internal host:port. A port forward also permits the forwarded traffic through the firewall.</p>
+          <table class="rules">
+            <thead><tr><th>Interface</th><th>Proto</th><th>Ext port</th><th>Internal host</th><th>Int port</th><th>Source</th><th>On</th><th>Desc</th><th></th></tr></thead>
+            <tbody>
+              <template x-for="(p,idx) in portforwards" :key="idx">
+                <tr>
+                  <td>
+                    <select x-model="p.interface">
+                      <template x-for="i in interfaces" :key="i.name"><option :value="i.name" x-text="i.name"></option></template>
+                    </select>
+                  </td>
+                  <td><select x-model="p.protocol"><option value="tcp">tcp</option><option value="udp">udp</option></select></td>
+                  <td><input x-model="p.external_port" size="5" class="mono" /></td>
+                  <td><input x-model="p.internal_ip" size="13" class="mono" /></td>
+                  <td><input x-model="p.internal_port" size="5" class="mono" placeholder="(same)" /></td>
+                  <td><input x-model="p.source" size="12" class="mono" placeholder="any" /></td>
+                  <td><input type="checkbox" x-model="p.enabled" /></td>
+                  <td><input x-model="p.description" size="12" /></td>
+                  <td><button class="btn sm danger" @click="removeRow('portforwards',idx)">✕</button></td>
+                </tr>
+              </template>
+            </tbody>
+          </table>
+          <div class="row" style="margin-top:10px">
+            <button class="btn" @click="addRow('portforwards',{interface:'WAN',protocol:'tcp',external_port:'',internal_ip:'',internal_port:'',source:'',enabled:true,description:''})">+ Row</button>
+            <button class="btn primary" @click="saveResource('portforwards')">Save</button>
+          </div>
+        </div>
+
         <!-- ===== DHCP ===== -->
         <div x-show="view==='dhcp'">
           <h2 class="section-title">DHCP scopes</h2>
@@ -406,8 +475,6 @@
             <div class="kv">
               <span><strong>IPv6 mode</strong><br><small style="color:var(--muted)">When off, IPv6 is blocked by the Default Deny and IPv6 rules are rejected.</small></span>
               <button class="pill" :class="settings.ipv6_enabled?'on':'off'" @click="setIpv6(!settings.ipv6_enabled)" x-text="settings.ipv6_enabled?'enabled':'disabled'"></button>
-              <span><strong>NAT (masquerade)</strong><br><small style="color:var(--muted)">When on, traffic from LAN/OPT leaving the WAN is source-NATed. Apply to take effect.</small></span>
-              <button class="pill" :class="settings.nat_enabled?'on':'off'" @click="setNat(!settings.nat_enabled)" x-text="settings.nat_enabled?'enabled':'disabled'"></button>
               <span><strong>Commit-confirm timeout</strong><br><small style="color:var(--muted)">Seconds before an unconfirmed apply auto-reverts.</small></span>
               <span class="row"><input type="number" min="5" x-model="settings.commit_confirm_timeout" style="width:90px" /><button class="btn sm" @click="saveTimeout()">Save</button></span>
             </div>

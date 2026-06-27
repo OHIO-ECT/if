@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 from .. import config
-from ..models import DhcpScope, DnsEntry, Interface, Route, Rule, Settings, User
+from ..models import DhcpScope, DnsEntry, Interface, NatMasq, PortForward, Route, Rule, Settings, User
 
 
 def _read_rows(path: Path) -> list[dict[str, str]]:
@@ -114,6 +114,20 @@ class CsvStore:
 
     def save_routes(self, items: list[Route]) -> None:
         _atomic_write(self._p("routes.csv"), Route.CSV_COLUMNS, [i.to_row() for i in items])
+
+    # --- port forwards (DNAT) -----------------------------------------------
+    def load_portforwards(self) -> list[PortForward]:
+        return [PortForward(**row) for row in _read_rows(self._p("portforward.csv"))]
+
+    def save_portforwards(self, items: list[PortForward]) -> None:
+        _atomic_write(self._p("portforward.csv"), PortForward.CSV_COLUMNS, [i.to_row() for i in items])
+
+    # --- NAT masquerade source networks -------------------------------------
+    def load_natmasq(self) -> list[NatMasq]:
+        return [NatMasq(**row) for row in _read_rows(self._p("natmasq.csv"))]
+
+    def save_natmasq(self, items: list[NatMasq]) -> None:
+        _atomic_write(self._p("natmasq.csv"), NatMasq.CSV_COLUMNS, [i.to_row() for i in items])
 
     # --- users --------------------------------------------------------------
     def load_users(self) -> list[User]:

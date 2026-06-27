@@ -33,6 +33,8 @@ function izzyApp() {
 
     dhcp: [],
     dns: [],
+    portforwards: [],
+    natmasq: [],
     routes: [],
     devices: [],
 
@@ -370,7 +372,7 @@ function izzyApp() {
     addRow(kind, template) { this[kind].push({ ...template }); },
     removeRow(kind, idx) { this[kind].splice(idx, 1); },
     async saveResource(kind) {
-      const put = { interfaces: api.putInterfaces, dhcp: api.putDhcp, dns: api.putDns, routes: api.putRoutes }[kind];
+      const put = { interfaces: api.putInterfaces, dhcp: api.putDhcp, dns: api.putDns, routes: api.putRoutes, portforwards: api.putPortforwards, natmasq: api.putNatmasq }[kind];
       try {
         this[kind] = await put(this[kind]);
         await this.refreshStatus();
@@ -417,6 +419,7 @@ function izzyApp() {
       if (v === "dhcp") this.loadResource("dhcp");
       if (v === "dns") this.loadResource("dns");
       if (v === "routes") { this.loadResource("routes"); this.loadEffectiveRoutes(); }
+      if (v === "nat") { this.loadResource("portforwards"); this.loadResource("natmasq"); }
     },
 
     toast(msg, err = false) {

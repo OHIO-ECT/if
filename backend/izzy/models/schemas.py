@@ -265,6 +265,63 @@ class Route(CsvModel):
         return v
 
 
+class PortForward(CsvModel):
+    """Destination NAT: forward an external proto/port arriving on `interface` to an
+    internal host:port. One single port (not a range) per entry; IPv4 only."""
+
+    CSV_COLUMNS = [
+        "interface", "protocol", "external_port", "internal_ip",
+        "internal_port", "source", "enabled", "description",
+    ]
+
+    interface: str = "WAN"
+    protocol: Literal["tcp", "udp"] = "tcp"
+    external_port: str
+    internal_ip: str
+    internal_port: str = ""  # blank = same as external_port
+    source: str = ""
+    enabled: bool = True
+    description: str = ""
+
+    @model_validator(mode="after")
+    def _check(self) -> "PortForward":
+        for value, name in ((self.external_port, "external_port"), (self.internal_port, "internal_port")):
+            if name == "internal_port" and not value:
+                continue  # blank internal_port = same port as external
+            if not value.isdigit() or not (1 <= int(value) <= 65535):
+                raise ValueError(f"port forward '{name}' must be a single port 1-65535 (got {value!r}).")
+        try:
+            ipaddress.ip_address(self.internal_ip)
+        except ValueError:
+            raise ValueError(f"port forward 'internal_ip' must be a bare IP (got {self.internal_ip!r}).")
+        if self.source:
+            try:
+                ipaddress.ip_network(self.source, strict=False)
+            except ValueError:
+                raise ValueError(f"port forward 'source' must be blank (any) or a CIDR (got {self.source!r}).")
+        return self
+
+
+class NatMasq(CsvModel):
+    """A source network that gets masqueraded (source-NAT) out the WAN. Replaces the
+    blanket 'masquerade everything leaving the WAN' with an explicit per-network list."""
+
+    CSV_COLUMNS = ["network", "enabled", "description"]
+
+    network: str
+    enabled: bool = True
+    description: str = ""
+
+    @field_validator("network")
+    @classmethod
+    def _check_network(cls, v: str) -> str:
+        try:
+            ipaddress.ip_network(v, strict=False)
+        except ValueError:
+            raise ValueError(f"NAT 'network' must be a CIDR like 10.0.0.0/24 (got {v!r}).")
+        return v
+
+
 class User(CsvModel):
     CSV_COLUMNS = ["username", "password"]
 

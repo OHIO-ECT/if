@@ -19,7 +19,7 @@ nft handles are reassigned on every reload but our comment is not.
 from __future__ import annotations
 
 from ..config import LOG_PREFIX, NFT_FAMILY, NFT_TABLE
-from ..models import Interface, Rule, Settings
+from ..models import Interface, NatMasq, PortForward, Rule, Settings
 
 TAB = "\t"
 
@@ -77,13 +77,35 @@ def _render_rule(rule: Rule, dev_map: dict[str, str]) -> str:
     return " ".join(tokens)
 
 
+def _pf_ports(p: PortForward) -> str:
+    return p.internal_port or p.external_port
+
+
 def render_nft(
     rules: list[Rule],
     interfaces: list[Interface],
     settings: Settings | None = None,
+    portforwards: list[PortForward] | None = None,
+    natmasq: list[NatMasq] | None = None,
 ) -> str:
     """Render the full ruleset. Only enabled rules are emitted, in CSV order."""
     dev_map = interface_device_map(interfaces)
+    pfs = [p for p in (portforwards or []) if p.enabled]
+
+    def _pf_dnat(p: PortForward) -> str:
+        dev = dev_map.get(p.interface, p.interface)
+        src = f" ip saddr {p.source}" if p.source else ""
+        return (f'{TAB}{TAB}iifname "{dev}" meta nfproto ipv4{src} {p.protocol} dport '
+                f'{p.external_port} dnat ip to {p.internal_ip}:{_pf_ports(p)} comment "pf"')
+
+    def _pf_forward(p: PortForward) -> str:
+        # The post-DNAT packet (daddr=internal host, dport=internal port) must be let
+        # through the forward chain - F4 locked WAN down, so without this the forward
+        # would hit the Default Deny.
+        dev = dev_map.get(p.interface, p.interface)
+        src = f" ip saddr {p.source}" if p.source else ""
+        return (f'{TAB}{TAB}iifname "{dev}" meta nfproto ipv4 ip daddr {p.internal_ip}{src} '
+                f'{p.protocol} dport {_pf_ports(p)} counter accept comment "pf-fwd"')
 
     enabled = [r for r in rules if r.enabled]
     # The locked Default Deny (interface=any) terminates BOTH chains; any other locked
@@ -110,7 +132,11 @@ def render_nft(
     # the locked Default Deny. policy accept is a failsafe so a bad compile degrades open.
     lines.append(f"{TAB}chain forward {{")
     lines.append(f"{TAB}{TAB}type filter hook forward priority 0; policy accept;")
-    for rule in through + deny:
+    for rule in through:
+        lines.append(_emit(rule))
+    for p in pfs:
+        lines.append(_pf_forward(p))
+    for rule in deny:
         lines.append(_emit(rule))
     lines.append(f"{TAB}}}")
     lines.append("")
@@ -128,16 +154,29 @@ def render_nft(
         lines.append(_emit(rule))
     lines.append(f"{TAB}}}")
 
+    # prerouting chain - destination NAT (port forwards / redirection). Only emitted
+    # when there are enabled forwards; the matching forward-accepts were injected above
+    # so the DNAT'd traffic survives the (F4) locked-down forward chain.
+    if pfs:
+        lines.append("")
+        lines.append(f"{TAB}chain prerouting {{")
+        lines.append(f"{TAB}{TAB}type nat hook prerouting priority dstnat; policy accept;")
+        for p in pfs:
+            lines.append(_pf_dnat(p))
+        lines.append(f"{TAB}}}")
+
     # postrouting chain - source NAT (masquerade) for traffic leaving the WAN, so
     # LAN/OPT clients can reach the uplink. Rendered only when NAT is enabled and a
     # WAN device exists; scoped to IPv4 (this teaching firewall is IPv4-focused).
     nat_on = settings.nat_enabled if settings else True
     wan_dev = dev_map.get("WAN")
-    if nat_on and wan_dev:
+    masq_nets = [m for m in (natmasq or []) if m.enabled]
+    if nat_on and wan_dev and masq_nets:
         lines.append("")
         lines.append(f"{TAB}chain postrouting {{")
         lines.append(f"{TAB}{TAB}type nat hook postrouting priority srcnat; policy accept;")
-        lines.append(f'{TAB}{TAB}meta nfproto ipv4 oifname "{wan_dev}" counter masquerade comment "nat"')
+        for m in masq_nets:
+            lines.append(f'{TAB}{TAB}meta nfproto ipv4 oifname "{wan_dev}" ip saddr {m.network} counter masquerade comment "nat"')
         lines.append(f"{TAB}}}")
 
     lines.append("}")

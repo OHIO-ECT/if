@@ -271,4 +271,6 @@ table.rules tr.disabled td { opacity: .5; }
 /* ---- misc ---- */
 .empty { color: var(--muted); padding: 24px; text-align: center; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; align-items: center; }
+/* Toggle pills in the settings grid size to their text (not stretching the 1fr cell), right-aligned. */
+.kv .pill { justify-self: end; }
 [x-cloak] { display: none !important; }

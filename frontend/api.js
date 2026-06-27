@@ -55,6 +55,10 @@ export const api = {
   putDns: (x) => req("PUT", "/dns", { json: x }),
   routes: () => req("GET", "/routes"),
   putRoutes: (x) => req("PUT", "/routes", { json: x }),
+  portforwards: () => req("GET", "/nat/portforwards"),
+  putPortforwards: (x) => req("PUT", "/nat/portforwards", { json: x }),
+  natmasq: () => req("GET", "/nat/masquerade"),
+  putNatmasq: (x) => req("PUT", "/nat/masquerade", { json: x }),
   settings: () => req("GET", "/settings"),
   patchSettings: (x) => req("PATCH", "/settings", { json: x }),
 
