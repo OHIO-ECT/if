@@ -89,7 +89,6 @@ body {
 }
 .menu-item:hover { background: var(--green-soft); color: var(--green-dark); }
 .menu-item .mi-ic { font-size: 16px; width: 20px; text-align: center; }
-.menu-item small { margin-left: auto; color: var(--muted); font-weight: 400; font-size: 11px; }
 .menu-sep { height: 1px; background: var(--border); margin: 6px 4px; }
 
 /* ---- about modal ---- */
