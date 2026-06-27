@@ -37,6 +37,9 @@ function izzyApp() {
 
     showModal: false,
     showAbout: false,
+    convOpen: false,
+    convX: 240,
+    convY: 76,
     editing: null,
     form: {},
     formError: "",
@@ -363,11 +366,24 @@ function izzyApp() {
       catch (e) { this.toast(this.errText(e), true); }
     },
 
-    // Open a URL in a moveable, resizeable child window (popup), not a new tab.
-    // Passing width/height makes browsers spawn a separate window rather than a tab.
-    popout(url, name = "izzyWin", w = 820, h = 680) {
-      const win = window.open(url, name, `width=${w},height=${h},resizable=yes,scrollbars=yes`);
-      if (win) win.focus();
+    // In-app Network Conventions window: an Alpine-driven floating panel that is
+    // draggable by its title bar and resizable via CSS (resize: both) - lives inside
+    // the app GUI, not a separate browser window/tab. Centered on first open.
+    openConventions() {
+      if (!this._convPlaced) {
+        this.convX = Math.max(20, Math.round((window.innerWidth - 720) / 2));
+        this.convY = 76;
+        this._convPlaced = true;
+      }
+      this.convOpen = true;
+    },
+    convDragStart(e) {
+      e.preventDefault();
+      const dx = e.clientX - this.convX, dy = e.clientY - this.convY;
+      const move = (ev) => { this.convX = ev.clientX - dx; this.convY = ev.clientY - dy; };
+      const up = () => { removeEventListener("mousemove", move); removeEventListener("mouseup", up); };
+      addEventListener("mousemove", move);
+      addEventListener("mouseup", up);
     },
 
     setView(v) {

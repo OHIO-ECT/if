@@ -58,8 +58,8 @@
           <a class="menu-item" role="menuitem" href="/docs/" target="_blank" rel="noopener" @click="open=false">
             <span class="mi-ic">📖</span><span>Docs</span>
           </a>
-          <button class="menu-item" role="menuitem" @click="popout('/conventions.html','izzyConventions'); open=false">
-            <span class="mi-ic">📋</span><span>Lab Network Conventions</span>
+          <button class="menu-item" role="menuitem" @click="openConventions(); open=false">
+            <span class="mi-ic">📋</span><span>Network Conventions</span>
           </button>
           <a class="menu-item" role="menuitem" href="/api/v1/docs" target="_blank" rel="noopener" @click="open=false">
             <span class="mi-ic">🔌</span><span>API reference</span>
@@ -80,20 +80,20 @@
       <nav class="sidebar">
         <div class="heading">Firewall</div>
         <button class="navcard" :class="{active: view==='rules'}" @click="setView('rules')">
-          <span>Rules <small>forward chain</small></span><span class="ic">🛡️</span>
+          <span>Rules</span><span class="ic">🛡️</span>
         </button>
         <div class="heading">Network</div>
         <button class="navcard" :class="{active: view==='dhcp'}" @click="setView('dhcp')">
-          <span>DHCP <small>dnsmasq scopes</small></span><span class="ic">📡</span>
+          <span>DHCP</span><span class="ic">📡</span>
         </button>
         <button class="navcard" :class="{active: view==='dns'}" @click="setView('dns')">
-          <span>DNS <small>upstreams · hosts</small></span><span class="ic">🌐</span>
+          <span>DNS</span><span class="ic">🌐</span>
         </button>
         <button class="navcard" :class="{active: view==='routes'}" @click="setView('routes')">
-          <span>Routes <small>static</small></span><span class="ic">🧭</span>
+          <span>Routing</span><span class="ic">🧭</span>
         </button>
         <button class="navcard" :class="{active: view==='interfaces'}" @click="setView('interfaces')">
-          <span>Interfaces <small>name → device</small></span><span class="ic">🔌</span>
+          <span>Interfaces</span><span class="ic">🔌</span>
         </button>
       </nav>
 
@@ -432,6 +432,27 @@
         <div class="row" style="justify-content:flex-end;margin-top:6px">
           <button class="btn primary" @click="showAbout=false">Close</button>
         </div>
+      </div>
+    </div>
+
+    <!-- ===== NETWORK CONVENTIONS (in-app, draggable + resizable) ===== -->
+    <div class="floatwin" x-show="convOpen" x-cloak
+         :style="`left:${convX}px; top:${convY}px`" style="width:720px; height:520px">
+      <div class="floatwin-bar" @mousedown="convDragStart($event)">
+        <span class="floatwin-title">📋 Network Conventions</span>
+        <button class="floatwin-close" @click="convOpen=false" title="Close">&#10005;</button>
+      </div>
+      <div class="floatwin-body">
+        <p class="conv-sub">aka Local Best Practices</p>
+        <p class="conv-lede">These conventions MUST be used for IP address assignment. These
+          conventions will be in effect for all assignments for the entire semester.</p>
+        <ol class="conv-list">
+          <li>Default Gateway (Router) will use the <strong>last usable address</strong> in the IP Network.</li>
+          <li>All other static assigned IPs (including other routers that are not the default gateway) <strong>start at the beginning of the range</strong>.</li>
+          <li>DHCP pools between the statically addressed clients and the Default Gateway.</li>
+          <li>Unless stated otherwise, use the following DNS Name servers:
+            <span class="conv-dns">132.235.9.75</span>, <span class="conv-dns">132.235.200.41</span>.</li>
+        </ol>
       </div>
     </div>
 
