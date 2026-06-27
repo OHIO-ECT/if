@@ -80,10 +80,13 @@ async def require_auth(request: Request) -> str:
         if _check_credentials(user, pw):
             return user
 
+    # Intentionally NO WWW-Authenticate header: that challenge is what makes the
+    # browser pop its native Basic-auth dialog. The SPA renders its own in-page login
+    # form on a bare 401, and scripts send `Authorization: Basic` preemptively
+    # (e.g. curl -u), so omitting the challenge keeps both transports working.
     raise HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
         detail="Authentication required.",
-        headers={"WWW-Authenticate": "Basic realm=Izzy"},
     )
 
 

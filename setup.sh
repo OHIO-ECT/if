@@ -159,7 +159,13 @@ EOF
     DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
     gio set "$dst" metadata::trusted true >/dev/null 2>&1 || true
 
-  log "Desktop launcher installed for '$u' -> $dst (opens http://localhost/)."
+  # Park it in the desktop's upper-left grid cell. The GNOME "ding" extension reads
+  # this gvfs metadata on session start, so "0,0" pins it top-left on a fresh login.
+  runuser -u "$u" -- env HOME="$home" XDG_RUNTIME_DIR="/run/user/$uid" \
+    DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+    gio set "$dst" metadata::nautilus-icon-position "0,0" >/dev/null 2>&1 || true
+
+  log "Desktop launcher installed for '$u' -> $dst (top-left, opens http://localhost/)."
 }
 
 # ---- preflight -------------------------------------------------------------
