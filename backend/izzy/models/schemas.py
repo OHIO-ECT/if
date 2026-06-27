@@ -70,12 +70,16 @@ class CsvModel(BaseModel):
 
 class Rule(CsvModel):
     CSV_COLUMNS = [
-        "id", "interface", "family", "action", "source", "destination",
+        "id", "interface", "direction", "family", "action", "source", "destination",
         "protocol", "dest_port", "state", "enabled", "log", "locked", "description",
     ]
 
     id: str
     interface: str
+    # "through" = forward chain (traffic routed THROUGH the box, the default).
+    # "to-firewall" = input chain (traffic addressed TO the box itself: management,
+    # the box's own services). Lets anti-lockout be a real, visible rule.
+    direction: Literal["through", "to-firewall"] = "through"
     family: Literal["ipv4", "ipv6", "any"] = "ipv4"
     action: Literal["accept", "drop", "reject"]
     source: str = ""

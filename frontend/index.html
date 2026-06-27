@@ -99,9 +99,8 @@
 
         <!-- ===== RULES ===== -->
         <div x-show="view==='rules'">
-          <h2 class="section-title">Forward rules</h2>
-          <p class="section-sub">First match, top to bottom. Row order is evaluation order.</p>
-          <div class="banner">🔒 Management access to IF (web UI &amp; SSH) is always permitted on every interface - you cannot firewall yourself out.</div>
+          <h2 class="section-title">Rules</h2>
+          <p class="section-sub">First match, top to bottom. A <strong>to firewall</strong> rule governs traffic to the box itself (management); everything else is routed <strong>through</strong>. The localhost GUI on the box is always allowed, so you cannot fully lock yourself out.</p>
 
           <div class="tabs">
             <template x-for="i in ifaceTabs" :key="i.name">
@@ -115,14 +114,40 @@
               <strong x-text="activeIface==='all' ? 'All interfaces' : activeIface + ' inbound'"></strong>
               <button class="btn sm primary" @click="openAdd()">+ Add rule</button>
             </div>
+
+            <!-- Return-traffic / required rules, tucked behind a pulldown -->
+            <div x-show="tuckedRules.length" style="margin-bottom:10px">
+              <button class="btn sm ghost" @click="showReturnRules=!showReturnRules">
+                <span x-text="showReturnRules ? '▾' : '▸'"></span>
+                Return-traffic rules (<span x-text="tuckedRules.length"></span>)
+              </button>
+              <table class="rules" x-show="showReturnRules" x-cloak style="margin-top:8px">
+                <tbody>
+                  <template x-for="r in tuckedRules" :key="r.id">
+                    <tr :class="{disabled: !r.enabled}">
+                      <td class="mono" x-text="r.id"></td>
+                      <td x-text="r.interface"></td>
+                      <td>
+                        <span x-text="r.description || matchSummary(r)"></span>
+                        <span class="mono" style="color:var(--muted);font-size:11px" x-text="matchSummary(r)"></span>
+                      </td>
+                      <td><button class="pill" :class="r.enabled?'on':'off'" @click="toggleEnabled(r)" x-text="r.enabled?'on':'off'"></button></td>
+                      <td><button class="btn sm danger" @click="removeRule(r)">✕</button></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+              <p class="section-sub" x-show="showReturnRules" x-cloak style="margin:6px 0 0;font-size:11px">Hidden from the main list because they are required plumbing (replies to connections the inside started). Removing one asks for confirmation.</p>
+            </div>
+
             <table class="rules">
               <thead>
                 <tr>
                   <th style="width:60px">Order</th>
-                  <th>ID</th>
+                  <th>Match</th>
                   <th x-show="activeIface==='all'">Iface</th>
                   <th x-show="settings.ipv6_enabled">Family</th>
-                  <th>Match</th>
+                  <th>Direction</th>
                   <th>Action</th>
                   <th>Counter</th>
                   <th>On</th>
@@ -132,18 +157,18 @@
               </thead>
               <tbody>
                 <template x-for="r in visibleRules" :key="r.id">
-                  <tr :class="{locked: r.locked, disabled: !r.enabled}">
+                  <tr :class="{locked: r.locked, disabled: !r.enabled}" :title="r.description ? (r.description + '  [' + r.id + ']') : ('Rule ' + r.id)">
                     <td>
                       <button class="btn sm ghost" :disabled="r.locked" @click="move(r,'up')">▲</button>
                       <button class="btn sm ghost" :disabled="r.locked" @click="move(r,'down')">▼</button>
                     </td>
-                    <td class="mono" x-text="r.id"></td>
-                    <td x-show="activeIface==='all'" x-text="r.interface"></td>
-                    <td x-show="settings.ipv6_enabled" x-text="r.family"></td>
                     <td>
-                      <span x-text="r.description || matchSummary(r)"></span>
+                      <span class="rule-comment" x-text="r.description || matchSummary(r)" :title="r.description || ''"></span>
                       <div class="mono" style="font-size:11px;color:var(--muted)" x-show="r.description" x-text="matchSummary(r)"></div>
                     </td>
+                    <td x-show="activeIface==='all'" x-text="r.interface"></td>
+                    <td x-show="settings.ipv6_enabled" x-text="r.family"></td>
+                    <td><span class="dir-tag" :class="r.direction==='to-firewall' ? 'dir-tofw' : 'dir-thru'" x-text="r.direction==='to-firewall' ? 'to firewall' : 'through'"></span></td>
                     <td>
                       <select @change="setAction(r,$event.target.value)">
                         <template x-if="!r.locked"><option value="accept" :selected="r.action==='accept'">accept</option></template>

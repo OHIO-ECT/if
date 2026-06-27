@@ -2,12 +2,14 @@
 
 Two chains in `table inet izzy`:
 
-* `forward` - the only chain student rules touch. First-match, top-to-bottom, in
-  exact CSV row order. Policy `accept` is a failsafe so a bad compile degrades open;
-  the visible Default Deny does the real blocking.
-* `input` - the always-on management allow (NOT from rules.csv). Management is
-  permitted on every IF interface, so a student structurally cannot firewall off
-  the UI no matter what forward rule they write.
+* `forward` - traffic routed THROUGH the box ("through" rules). First-match,
+  top-to-bottom, in CSV order. Policy `accept` is a failsafe so a bad compile degrades
+  open; the visible Default Deny does the real blocking.
+* `input` - traffic addressed TO the box ("to-firewall" rules: management / anti-lockout).
+  `iif lo` (localhost) and established/related are always allowed and cannot be removed;
+  everything else is governed by the visible to-firewall rules and the SAME locked
+  Default Deny. So "Deny All" blocks both THROUGH and TO the box, while the localhost
+  GUI on the firewall is the un-overridable way back in.
 
 Every rule carries a `counter` (live hit count, surfaced next to its row) and a
 `comment "<rule-id>"` - the stable key the counter read-back maps back to, since
@@ -82,7 +84,18 @@ def render_nft(
 ) -> str:
     """Render the full ruleset. Only enabled rules are emitted, in CSV order."""
     dev_map = interface_device_map(interfaces)
-    mgmt_devices = [i.device for i in interfaces if i.enabled]
+
+    enabled = [r for r in rules if r.enabled]
+    # The locked Default Deny (interface=any) terminates BOTH chains; any other locked
+    # rule (e.g. the LAN anti-lockout allow) is a normal direction-grouped rule.
+    deny = [r for r in enabled if r.locked and r.interface == "any"]
+    rest = [r for r in enabled if not (r.locked and r.interface == "any")]
+    through = [r for r in rest if r.direction == "through"]
+    to_fw = [r for r in rest if r.direction == "to-firewall"]
+
+    def _emit(rule: Rule) -> str:
+        desc = f"  # {rule.description}" if rule.description else ""
+        return f"{TAB}{TAB}{_render_rule(rule, dev_map)}{desc}"
 
     lines: list[str] = []
     # Atomic replace: ensure the table exists, delete it (dropping every chain + rule),
@@ -93,24 +106,26 @@ def render_nft(
     lines.append(f"delete table {NFT_FAMILY} {NFT_TABLE}")
     lines.append(f"table {NFT_FAMILY} {NFT_TABLE} {{")
 
-    # forward chain - student rules
+    # forward chain - traffic routed THROUGH the box ("through" rules), terminated by
+    # the locked Default Deny. policy accept is a failsafe so a bad compile degrades open.
     lines.append(f"{TAB}chain forward {{")
     lines.append(f"{TAB}{TAB}type filter hook forward priority 0; policy accept;")
-    for rule in rules:
-        if not rule.enabled:
-            continue
-        desc = f"  # {rule.description}" if rule.description else ""
-        lines.append(f"{TAB}{TAB}{_render_rule(rule, dev_map)}{desc}")
+    for rule in through + deny:
+        lines.append(_emit(rule))
     lines.append(f"{TAB}}}")
     lines.append("")
 
-    # input chain - rendered management allow (anti-lockout), not from rules.csv
+    # input chain - traffic addressed TO the box itself. `iif lo` (localhost, the
+    # un-overridable anti-lockout guarantee) and established/related (the box's own
+    # outbound replies) are essential and always emitted; then the visible "to-firewall"
+    # rules (management / anti-lockout), terminated by the SAME locked Default Deny. So
+    # the Default Deny blocks traffic both THROUGH and TO the box.
     lines.append(f"{TAB}chain input {{")
     lines.append(f"{TAB}{TAB}type filter hook input priority 0; policy accept;")
     lines.append(f'{TAB}{TAB}iif "lo" accept')
     lines.append(f"{TAB}{TAB}ct state established,related accept")
-    for device in mgmt_devices:
-        lines.append(f'{TAB}{TAB}iifname "{device}" accept comment "mgmt"')
+    for rule in to_fw + deny:
+        lines.append(_emit(rule))
     lines.append(f"{TAB}}}")
 
     # postrouting chain - source NAT (masquerade) for traffic leaving the WAN, so

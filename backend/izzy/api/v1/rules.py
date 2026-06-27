@@ -47,14 +47,17 @@ def _find(rules: list[Rule], rule_id: str) -> int:
 
 
 def _deny_index(rules: list[Rule]) -> int:
+    """Index of the locked Default Deny (interface=any) - the floor new rules sit above.
+    Other locked rules (e.g. the LAN anti-lockout allow) are not the floor."""
     for i, r in enumerate(rules):
-        if r.locked:
+        if r.locked and r.interface == "any":
             return i
     return len(rules)
 
 
 class RuleCreate(BaseModel):
     interface: str
+    direction: Literal["through", "to-firewall"] = "through"
     family: Literal["ipv4", "ipv6", "any"] = "ipv4"
     action: Literal["accept", "drop", "reject"]
     source: str = ""
@@ -70,6 +73,7 @@ class RuleCreate(BaseModel):
 
 class RuleUpdate(BaseModel):
     interface: Optional[str] = None
+    direction: Optional[Literal["through", "to-firewall"]] = None
     family: Optional[Literal["ipv4", "ipv6", "any"]] = None
     action: Optional[Literal["accept", "drop", "reject"]] = None
     source: Optional[str] = None
@@ -114,16 +118,20 @@ def update_rule(rule_id: str, body: RuleUpdate) -> dict:
     changes = body.model_dump(exclude_unset=True)
 
     if current.locked:
-        # Only the verdict (drop<->reject) is editable on the locked Default Deny.
-        illegal = set(changes) - {"action"}
-        if illegal:
-            raise HTTPException(
-                422,
-                f"the Default Deny is locked; only its action (drop/reject) is editable, "
-                f"not {sorted(illegal)}.",
-            )
-        if changes.get("action") not in ("drop", "reject"):
-            raise HTTPException(422, "the Default Deny action must be drop or reject.")
+        if current.interface == "any":
+            # The Default Deny: only the verdict (drop<->reject) is editable.
+            illegal = set(changes) - {"action"}
+            if illegal:
+                raise HTTPException(
+                    422,
+                    f"the Default Deny is locked; only its action (drop/reject) is editable, "
+                    f"not {sorted(illegal)}.",
+                )
+            if changes.get("action") not in ("drop", "reject"):
+                raise HTTPException(422, "the Default Deny action must be drop or reject.")
+        else:
+            # Other locked rule (e.g. the LAN anti-lockout allow): fully immutable.
+            raise HTTPException(422, "this rule is locked (anti-lockout) and cannot be edited.")
 
     try:
         updated = current.model_copy(update=changes)
@@ -142,7 +150,7 @@ def delete_rule(rule_id: str) -> None:
     rules = store.load_rules()
     idx = _find(rules, rule_id)
     if rules[idx].locked:
-        raise HTTPException(422, "the Default Deny is locked and cannot be deleted.")
+        raise HTTPException(422, "this rule is locked and cannot be deleted.")
     rules.pop(idx)
     _stage(rules)
 
@@ -158,7 +166,7 @@ def move_rule(rule_id: str, body: MoveBody) -> list[dict]:
     rules = store.load_rules()
     idx = _find(rules, rule_id)
     if rules[idx].locked:
-        raise HTTPException(422, "the Default Deny is locked and cannot be moved.")
+        raise HTTPException(422, "this rule is locked and cannot be moved.")
 
     deny_at = _deny_index(rules)
     if body.direction == "up":

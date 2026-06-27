@@ -16,6 +16,7 @@ function izzyApp() {
     interfaces: [],
     settings: { ipv6_enabled: false, nat_enabled: true, commit_confirm_timeout: 120 },
     activeIface: "WAN",
+    showReturnRules: false,
 
     cfg: { dirty: false, pending_confirm: null, deadline: null, version: "", apply_live: true },
     countdown: 0,
@@ -143,9 +144,21 @@ function izzyApp() {
       return "opt";
     },
     get visibleRules() {
-      if (this.activeIface === "all") return this.rules;
-      // a specific interface view: that interface's rules + the shared Default Deny
-      return this.rules.filter((r) => r.interface === this.activeIface || r.locked);
+      const tucked = new Set(this.tuckedRules.map((r) => r.id));
+      // Only the locked any/any Default Deny shows on every tab; other rules (incl. a
+      // locked LAN anti-lockout rule) show on their own interface. Tucked rules hidden.
+      const isDeny = (r) => r.locked && r.interface === "any";
+      const inView = (r) =>
+        this.activeIface === "all" || r.interface === this.activeIface || isDeny(r);
+      return this.rules.filter((r) => inView(r) && !tucked.has(r.id));
+    },
+    // Return-traffic (established,related) rules are tucked behind a pulldown so they
+    // do not clutter the main list. Scoped to the current interface view.
+    get tuckedRules() {
+      const inView = (r) => this.activeIface === "all" || r.interface === this.activeIface;
+      return this.rules.filter(
+        (r) => inView(r) && !r.locked && (r.state || "").includes("established")
+      );
     },
     counterFor(id) {
       const c = this.counters[id];
@@ -191,7 +204,11 @@ function izzyApp() {
     },
     async removeRule(r) {
       if (r.locked) return;
-      if (!confirm(`Delete rule ${r.id} (${r.description || "no description"})?`)) return;
+      const isReturn = (r.state || "").includes("established");
+      const msg = isReturn
+        ? `Remove "${r.description || r.id}"?\n\nThis is a RETURN-TRAFFIC rule. Deleting it breaks replies to connections started from inside, so LAN clients can lose internet access. Are you sure?`
+        : `Delete rule ${r.id} (${r.description || "no description"})?`;
+      if (!confirm(msg)) return;
       await this.guard(() => api.deleteRule(r.id));
     },
 

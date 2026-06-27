@@ -22,19 +22,21 @@ def validate_ruleset(
 ) -> None:
     iface_names = {i.name for i in interfaces}
 
-    locked = [r for r in rules if r.locked]
-    if len(locked) != 1:
+    # The Default Deny is the locked interface=any rule (other rules - e.g. the LAN
+    # anti-lockout allow - may also be locked, but only the any/any drop is the floor).
+    denies = [r for r in rules if r.locked and r.interface == "any"]
+    if len(denies) != 1:
         raise ConfigValidationError(
-            f"there must be exactly one locked Default Deny rule, found {len(locked)}. "
-            "The Default Deny is the floor of the rule list and cannot be removed."
+            f"there must be exactly one locked Default Deny (interface=any) rule, found "
+            f"{len(denies)}. The Default Deny is the floor of the rule list and cannot be removed."
         )
-    deny = locked[0]
+    deny = denies[0]
     if rules[-1].id != deny.id:
         raise ConfigValidationError(
             "the Default Deny must be the very last rule - nothing may sit below it, "
             "or that traffic could never be reached."
         )
-    if deny.interface != "any" or deny.family != "any":
+    if deny.family != "any":
         raise ConfigValidationError(
             "the Default Deny must stay interface=any and family=any so it catches "
             "every interface and both IP families."
