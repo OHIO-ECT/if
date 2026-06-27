@@ -199,11 +199,13 @@ body {
   cursor: pointer; border: 1.5px solid var(--border); background: var(--panel);
   border-radius: 8px 8px 0 0; padding: 7px 14px; font-weight: 600; color: var(--muted);
 }
-.tab.active { color: var(--text); border-bottom-color: var(--panel); }
-.tab.wan.active { background: var(--wan-bg); border-color: var(--wan-line); color: var(--wan-line); }
-.tab.lan.active { background: var(--lan-bg); border-color: var(--lan-line); color: var(--lan-line); }
-.tab.opt.active { background: var(--opt-bg); border-color: var(--opt-line); color: var(--opt-line); }
-.tab.all.active { background: var(--green-soft); border-color: var(--green); color: var(--green-dark); }
+/* Active tab: unmistakable solid-green highlight with a glow and a slight lift,
+   so it clearly stands out from the grey inactive tabs. */
+.tab.active {
+  background: var(--green); border-color: var(--green); color: #fff; font-weight: 700;
+  box-shadow: 0 0 0 3px rgba(0,105,78,.22), 0 5px 12px rgba(0,105,78,.45);
+  transform: translateY(-1px); position: relative; z-index: 1;
+}
 
 /* ---- tables ---- */
 .zone { border: 1.5px solid var(--border); border-radius: 0 10px 10px 10px; padding: 12px; background: var(--panel); }
@@ -214,6 +216,10 @@ table.rules th { text-align: left; color: var(--muted); font-weight: 600; font-s
 table.rules td { padding: 7px 8px; border-bottom: 1px solid #efeee9; vertical-align: middle; }
 table.rules tr.locked td { background: #f4f2ec; }
 table.rules tr.disabled td { opacity: .5; }
+/* The order buttons work on disabled rules, so don't grey them out. */
+table.rules tr.disabled td.rule-order { opacity: 1; }
+/* A disabled input (e.g. IPv4/Gateway while the DHCP client is on) reads as grayed out. */
+table.rules input:disabled { opacity: .45; cursor: not-allowed; }
 .mono { font-family: var(--mono); }
 .counter { font-family: var(--mono); font-size: 12px; color: var(--green-dark); background: var(--green-soft); border-radius: 6px; padding: 2px 7px; white-space: nowrap; }
 .verdict { font-weight: 700; font-size: 12px; border-radius: 6px; padding: 2px 8px; }

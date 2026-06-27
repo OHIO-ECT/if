@@ -48,6 +48,13 @@
         <div class="menu-drawer" x-show="open" x-cloak @click.outside="open=false"
              role="menu" aria-label="Main Menu">
           <div class="menu-head">Main Menu</div>
+          <button class="menu-item" role="menuitem" @click="exportConfig(); open=false">
+            <span class="mi-ic">💾</span><span>Config Backup</span>
+          </button>
+          <button class="menu-item" role="menuitem" @click="showRestore=true; open=false">
+            <span class="mi-ic">♻️</span><span>Config Restore</span>
+          </button>
+          <div class="menu-sep"></div>
           <button class="menu-item" role="menuitem" @click="setView('settings'); open=false">
             <span class="mi-ic">⚙️</span><span>Settings</span>
           </button>
@@ -161,7 +168,7 @@
               <tbody>
                 <template x-for="r in visibleRules" :key="r.id">
                   <tr :class="{locked: r.locked, disabled: !r.enabled}" :title="r.description ? (r.description + '  [' + r.id + ']') : ('Rule ' + r.id)">
-                    <td>
+                    <td class="rule-order">
                       <button class="btn sm ghost" :disabled="r.locked" @click="move(r,'up')">▲</button>
                       <button class="btn sm ghost" :disabled="r.locked" @click="move(r,'down')">▼</button>
                     </td>
@@ -172,13 +179,20 @@
                     </td>
                     <td x-show="activeIface==='all'" x-text="r.interface"></td>
                     <td x-show="settings.ipv6_enabled" x-text="r.family"></td>
-                    <td><span class="dir-tag" :class="r.direction==='to-firewall' ? 'dir-tofw' : 'dir-thru'" x-text="r.direction==='to-firewall' ? 'to firewall' : 'through'"></span></td>
+                    <td><span class="dir-tag" :class="r.direction==='to-firewall' ? 'dir-tofw' : 'dir-thru'" :title="'Incoming traffic to ' + (r.interface === 'any' && activeIface !== 'all' ? activeIface : r.interface) + ' going ' + (r.direction==='to-firewall' ? 'to' : 'through') + ' Firewall'" x-text="r.direction==='to-firewall' ? 'to firewall' : 'through'"></span></td>
                     <td>
-                      <select @change="setAction(r,$event.target.value)">
-                        <template x-if="!r.locked"><option value="accept" :selected="r.action==='accept'">accept</option></template>
-                        <option value="drop" :selected="r.action==='drop'">drop</option>
-                        <option value="reject" :selected="r.action==='reject'">reject</option>
-                      </select>
+                      <!-- Locked rules show their real action read-only (a locked ACCEPT like the
+                           LAN management rule must not fall back to displaying Drop). -->
+                      <template x-if="r.locked">
+                        <span style="font-weight:600" x-text="r.action==='accept' ? 'Allow' : (r.action==='drop' ? 'Drop' : 'Reject')"></span>
+                      </template>
+                      <template x-if="!r.locked">
+                        <select @change="setAction(r,$event.target.value)">
+                          <option value="accept" :selected="r.action==='accept'">Allow</option>
+                          <option value="drop" :selected="r.action==='drop'">Drop</option>
+                          <option value="reject" :selected="r.action==='reject'">Reject</option>
+                        </select>
+                      </template>
                     </td>
                     <td><span class="counter" x-text="counterFor(r.id)"></span></td>
                     <td><button class="pill" :class="r.log?'on':'off'" @click="toggleLog(r)" x-text="r.log?'on':'off'"></button></td>
@@ -253,7 +267,7 @@
           <h2 class="section-title">Interfaces</h2>
           <p class="section-sub">Logical name → kernel device. Everything else references the logical name.</p>
           <table class="rules">
-            <thead><tr><th>Enabled</th><th>Name</th><th>Device</th><th>IPv4 (CIDR or dhcp)</th><th>Gateway</th><th>Description</th><th></th></tr></thead>
+            <thead><tr><th>Enabled</th><th>Name</th><th>Device</th><th title="Turn the DHCP client on or off for this interface. On = the interface gets its IPv4 address automatically from an upstream DHCP server, and IPv4 and Gateway are grayed out. Off = enter a static address and gateway.">DHCP</th><th title="Static IPv4 address for this interface, in CIDR notation, e.g. 10.0.0.254/24 (host address plus prefix length). To make the interface a DHCP client instead, turn on the DHCP toggle to the left (or type the word dhcp here). Use a static CIDR on LAN and internal interfaces.">IPv4 (CIDR or dhcp)</th><th>Gateway</th><th>Description</th><th></th></tr></thead>
             <tbody>
               <template x-for="(i,idx) in interfaces" :key="idx">
                 <tr>
@@ -269,8 +283,9 @@
                       </template>
                     </select>
                   </td>
-                  <td><input x-model="i.ipv4_address" size="14" class="mono" /></td>
-                  <td><input x-model="i.ipv4_gateway" size="12" class="mono" /></td>
+                  <td><button class="pill" :class="isDhcp(i)?'on':'off'" @click="toggleDhcp(i)" x-text="isDhcp(i)?'on':'off'"></button></td>
+                  <td><input x-model="i.ipv4_address" size="14" class="mono" :disabled="isDhcp(i)" placeholder="10.0.0.254/24" title="Static IPv4 address in CIDR notation, e.g. 10.0.0.254/24. For DHCP, turn on the DHCP toggle (or type dhcp)." /></td>
+                  <td><input x-model="i.ipv4_gateway" size="12" class="mono" :disabled="isDhcp(i)" /></td>
                   <td><input x-model="i.description" /></td>
                   <td><button class="btn sm danger" @click="removeRow('interfaces',idx)">✕</button></td>
                 </tr>
@@ -479,14 +494,6 @@
               <span class="row"><input type="number" min="5" x-model="settings.commit_confirm_timeout" style="width:90px" /><button class="btn sm" @click="saveTimeout()">Save</button></span>
             </div>
           </div>
-          <div class="zone" style="border-radius:10px;margin-top:14px">
-            <strong>Backup &amp; restore</strong>
-            <div class="row" style="margin-top:10px">
-              <button class="btn" @click="exportConfig()">⬇ Export config (.zip)</button>
-              <label class="btn" style="cursor:pointer">⬆ Import config<input type="file" accept=".zip" style="display:none" @change="importConfig($event)" /></label>
-              <button class="btn danger" @click="resetDefaults()">Reset to defaults</button>
-            </div>
-          </div>
         </div>
 
       </main>
@@ -495,7 +502,7 @@
     <!-- ===== MODAL ===== -->
     <div class="modal-bg" x-show="showModal" @click.self="showModal=false" x-cloak>
       <div class="modal">
-        <h3 x-text="editing ? 'Edit rule ' + editing.id : 'Add rule'"></h3>
+        <h3 x-text="editing ? ('Edit Rule ' + (editing.description || '(no description)') + ': ' + editing.id) : 'Add Rule'"></h3>
         <div class="form-grid">
           <div class="field"><label>Interface</label>
             <select x-model="form.interface">
@@ -503,8 +510,14 @@
               <option value="any">any (deny only)</option>
             </select>
           </div>
+          <div class="field"><label>Direction</label>
+            <select x-model="form.direction">
+              <option value="through">through (routed through the box)</option>
+              <option value="to-firewall">to firewall (to this box itself)</option>
+            </select>
+          </div>
           <div class="field"><label>Action</label>
-            <select x-model="form.action"><option value="accept">accept</option><option value="drop">drop</option><option value="reject">reject</option></select>
+            <select x-model="form.action"><option value="accept">Allow</option><option value="drop">Drop</option><option value="reject">Reject</option></select>
           </div>
           <div class="field" x-show="settings.ipv6_enabled"><label>Family</label>
             <select x-model="form.family"><option value="ipv4">ipv4</option><option value="ipv6">ipv6</option><option value="any">any (deny only)</option></select>
@@ -527,7 +540,28 @@
         <div class="err" x-show="formError" x-text="formError" style="margin:10px 0"></div>
         <div class="row" style="justify-content:flex-end;margin-top:12px">
           <button class="btn ghost" @click="showModal=false">Cancel</button>
-          <button class="btn primary" @click="saveRule()" x-text="editing ? 'Save' : 'Add rule'"></button>
+          <button class="btn primary" @click="saveRule()" x-text="editing ? 'Save' : 'Add Rule'"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== CONFIG RESTORE MODAL ===== -->
+    <div class="modal-bg" x-show="showRestore" @click.self="showRestore=false" x-cloak>
+      <div class="modal" style="width:480px">
+        <h3>Config Restore</h3>
+        <p class="section-sub">Replace the current config from a backup, or reset to the brand-new-router defaults. Both re-render and re-apply the live system.</p>
+        <div class="zone" style="border-radius:10px">
+          <strong>From a backup file</strong>
+          <p class="section-sub" style="margin:4px 0 8px">Import a previously exported <span class="mono">.zip</span> backup.</p>
+          <label class="btn" style="cursor:pointer">⬆ Choose backup (.zip)<input type="file" accept=".zip" style="display:none" @change="importConfig($event); showRestore=false" /></label>
+        </div>
+        <div class="zone" style="border-radius:10px;margin-top:12px">
+          <strong>Reset to defaults</strong>
+          <p class="section-sub" style="margin:4px 0 8px">Wipe history and return to the brand-new-router baseline.</p>
+          <button class="btn danger" @click="resetDefaults(); showRestore=false">Reset to defaults</button>
+        </div>
+        <div class="row" style="justify-content:flex-end;margin-top:14px">
+          <button class="btn ghost" @click="showRestore=false">Close</button>
         </div>
       </div>
     </div>

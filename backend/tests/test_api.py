@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from izzy.main import app
 
-AUTH = {"Authorization": "Basic " + base64.b64encode(b"itsclass:class115#").decode()}
+AUTH = {"Authorization": "Basic " + base64.b64encode(b"admin:admin").decode()}
 
 
 @pytest.fixture
@@ -97,7 +97,7 @@ def test_export_is_zip(client):
 
 
 def test_cookie_login(client):
-    r = client.post("/api/v1/auth/login", data={"username": "itsclass", "password": "class115#"})
+    r = client.post("/api/v1/auth/login", data={"username": "admin", "password": "admin"})
     assert r.status_code == 200
     # cookie now authenticates without the Basic header
     assert client.get("/api/v1/rules").status_code == 200

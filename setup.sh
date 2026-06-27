@@ -356,7 +356,7 @@ echo
 echo "  Izzy Firewall is up."
 echo "    Web UI : http://${IP:-<box-ip>}/"
 echo "    API    : http://${IP:-<box-ip>}/api/v1   (Swagger at /docs)"
-echo "    Login  : itsclass / class115#"
+echo "    Login  : admin / admin"
 echo
 echo "    Backend:  systemctl status izzy-backend"
 echo "    Logs:     journalctl -u izzy-backend -f"

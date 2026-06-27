@@ -40,6 +40,7 @@ function izzyApp() {
 
     showModal: false,
     showAbout: false,
+    showRestore: false,
     convOpen: false,
     convX: 240,
     convY: 76,
@@ -233,7 +234,7 @@ function izzyApp() {
       this.editing = null;
       this.formError = "";
       this.form = {
-        interface: iface, family: "ipv4", action: "accept",
+        interface: iface, direction: "through", family: "ipv4", action: "accept",
         source: "", destination: "", protocol: "", dest_port: "",
         state: "", enabled: true, log: false, description: "",
       };
@@ -249,7 +250,8 @@ function izzyApp() {
       this.formError = "";
       const f = this.form;
       const payload = {
-        interface: f.interface, family: f.family, action: f.action,
+        interface: f.interface, direction: f.direction || "through",
+        family: f.family, action: f.action,
         source: f.source || "", destination: f.destination || "",
         protocol: f.protocol || "", dest_port: f.dest_port || "",
         state: f.state || "", enabled: !!f.enabled, log: !!f.log,
@@ -371,6 +373,9 @@ function izzyApp() {
     },
     addRow(kind, template) { this[kind].push({ ...template }); },
     removeRow(kind, idx) { this[kind].splice(idx, 1); },
+    // DHCP client toggle for an interface: stored as ipv4_address === 'dhcp'.
+    isDhcp(i) { return (i.ipv4_address || '').trim().toLowerCase() === 'dhcp'; },
+    toggleDhcp(i) { i.ipv4_address = this.isDhcp(i) ? '' : 'dhcp'; },
     async saveResource(kind) {
       const put = { interfaces: api.putInterfaces, dhcp: api.putDhcp, dns: api.putDns, routes: api.putRoutes, portforwards: api.putPortforwards, natmasq: api.putNatmasq }[kind];
       try {

@@ -12,7 +12,7 @@ cd ~/if
 sudo ./setup.sh
 ```
 
-Then open `http://<box-ip>/` and sign in with `itsclass` / `class115#`.
+Then open `http://<box-ip>/` and sign in with `admin` / `admin`.
 
 `setup.sh` installs and configures everything (nginx, the Python backend, dnsmasq, nftables, NetworkManager, the config tree, services) and is idempotent. It is meant for a disposable GNS3 VM: by default it frees port 53 from systemd-resolved, hands interface management to NetworkManager, and applies a live firewall. Run it with `--install-only` to skip the live/destructive parts.
 
@@ -68,11 +68,11 @@ if/
 
 ## API
 
-JSON over `/api/v1`, versioned from day one, with auto-generated Swagger at `/docs`. The UI is just the first client; scripts authenticate with HTTP Basic (`itsclass` / `class115#`) and get the same endpoints. Example:
+JSON over `/api/v1`, versioned from day one, with auto-generated Swagger at `/docs`. The UI is just the first client; scripts authenticate with HTTP Basic (`admin` / `admin`) and get the same endpoints. Example:
 
 ```bash
-curl -u itsclass:class115# http://<box-ip>/api/v1/rules
-curl -u itsclass:class115# http://<box-ip>/api/v1/system/counters   # live per-rule hit counts
+curl -u admin:admin http://<box-ip>/api/v1/rules
+curl -u admin:admin http://<box-ip>/api/v1/system/counters   # live per-rule hit counts
 ```
 
 ## Observability

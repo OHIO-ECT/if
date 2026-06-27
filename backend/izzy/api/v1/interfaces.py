@@ -12,6 +12,26 @@ from .auth import require_auth
 router = APIRouter(prefix="/interfaces", tags=["interfaces"], dependencies=[Depends(require_auth)])
 
 
+def _sync_dhcp_client_rule(store: CsvStore, interfaces: list[Interface]) -> None:
+    """The WAN 'DHCP client' to-firewall rule (udp/68) is only needed when WAN uses
+    DHCP. Track the WAN interface's mode: disable the rule when WAN is static, re-enable
+    it when WAN is DHCP (so DHCP does not silently break on a switch back)."""
+    wan = next((i for i in interfaces if i.name == "WAN"), None)
+    if wan is None:
+        return
+    is_dhcp = wan.ipv4_address.strip().lower() == "dhcp"
+    rules = store.load_rules()
+    changed = False
+    for idx, r in enumerate(rules):
+        if (r.interface == "WAN" and r.direction == "to-firewall"
+                and r.protocol == "udp" and r.dest_port == "68"
+                and r.enabled != is_dhcp):
+            rules[idx] = r.model_copy(update={"enabled": is_dhcp})
+            changed = True
+    if changed:
+        store.save_rules(rules)
+
+
 @router.get("/devices")
 def list_devices() -> list[dict]:
     """Available kernel network devices (for the Device dropdown)."""
@@ -49,5 +69,6 @@ def replace_interfaces(items: list[dict]) -> list[dict]:
         raise HTTPException(422, "interface names must be unique.")
     store = CsvStore()
     store.save_interfaces(models)
+    _sync_dhcp_client_rule(store, models)
     GitStore().add_all()
     return [m.model_dump() for m in models]

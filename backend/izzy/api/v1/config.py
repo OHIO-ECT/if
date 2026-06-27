@@ -8,6 +8,7 @@ engine so it ends in re-render-and-reapply (the hard invariant).
 from __future__ import annotations
 
 import tempfile
+from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
@@ -122,7 +123,8 @@ def export() -> FileResponse:
     git = GitStore()
     out = Path(tempfile.mkstemp(prefix="izzy-export-", suffix=".zip")[1])
     git.archive_zip(out)
-    return FileResponse(out, filename="izzy-config.zip", media_type="application/zip")
+    name = f"{datetime.now():%Y_%m_%d-%H%M%S}-izzy-config.zip"
+    return FileResponse(out, filename=name, media_type="application/zip")
 
 
 @router.post("/import")
