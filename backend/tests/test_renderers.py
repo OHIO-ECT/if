@@ -1,7 +1,7 @@
 """Golden-file tests for the pure renderers."""
 
 from izzy import config
-from izzy.models import Interface, NatMasq, PortForward, Rule, Settings
+from izzy.models import DhcpScope, Interface, NatMasq, PortForward, Rule, Settings
 from izzy.renderers import render_dnsmasq, render_networkmanager, render_nft
 from izzy.store import CsvStore
 
@@ -121,6 +121,15 @@ def test_dnsmasq_render():
     assert "server=132.235.9.75" in out
     assert "address=/ducky.lab/10.0.0.5" in out
     assert "interface=ens4" in out
+
+
+def test_dnsmasq_multi_dns():
+    ifaces = [Interface(name="LAN", device="ens4", ipv4_address="10.0.0.1/24")]
+    scope = DhcpScope(interface="LAN", range_start="10.0.0.100", range_end="10.0.0.200",
+                      dns=" 8.8.8.8, 8.8.4.4 ")
+    assert scope.dns == "8.8.8.8,8.8.4.4"  # whitespace normalized
+    out = render_dnsmasq([scope], [], ifaces)
+    assert "option:dns-server,8.8.8.8,8.8.4.4" in out
 
 
 def test_networkmanager_render():

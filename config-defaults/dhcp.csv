@@ -1,2 +1,2 @@
 interface,range_start,range_end,lease_time,gateway,dns,enabled,description
-LAN,10.0.0.100,10.0.0.200,12h,10.0.0.254,10.0.0.254,true,LAN scope
+LAN,10.0.0.100,10.0.0.200,12h,10.0.0.254,10.0.0.254,true,LAN Pool

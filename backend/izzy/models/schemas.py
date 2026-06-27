@@ -216,6 +216,22 @@ class DhcpScope(CsvModel):
                 raise ValueError(f"expected a bare IPv4 address (got {v!r}).")
         return v
 
+    @field_validator("dns")
+    @classmethod
+    def _check_dns(cls, v: str) -> str:
+        """One or more bare IPs, comma-separated (handed straight to dnsmasq's
+        option:dns-server, which accepts a comma list). Normalizes whitespace."""
+        parts = [p.strip() for p in v.split(",") if p.strip()]
+        for part in parts:
+            try:
+                ipaddress.ip_address(part)
+            except ValueError:
+                raise ValueError(
+                    f"DHCP 'dns' must be one or more bare IPs, comma-separated for multiple "
+                    f"(got {v!r})."
+                )
+        return ",".join(parts)
+
 
 class DnsEntry(CsvModel):
     CSV_COLUMNS = ["type", "name", "address", "enabled", "description"]
