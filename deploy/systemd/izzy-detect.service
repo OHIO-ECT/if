@@ -1,0 +1,31 @@
+[Unit]
+Description=Izzy Firewall boot-time interface remap (re-pin device names, then apply)
+Documentation=https://github.com/OHIO-ECT/if
+# NICs are renamed once when net.ifnames=0 lands (ens*->eth*) and can differ on a
+# GNS3 clone. Re-pin each logical interface to the present NIC BY POSITION (keeping
+# its addressing) and re-apply, so the box self-heals before the backend starts.
+# Needs NetworkManager up (the apply step drives nmcli); must finish before the
+# backend so the live state is correct when it (and nginx) come up.
+After=NetworkManager.service network-online.target
+Wants=network-online.target
+Before=izzy-backend.service nginx.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=root
+
+Environment=IZZY_CONFIG_DIR=/etc/izzy/config
+Environment=IZZY_CONFIG_DEFAULTS=/opt/izzy/app/config-defaults
+Environment=IZZY_RUN_DIR=/run/izzy
+Environment=IZZY_VAR_DIR=/var/lib/izzy
+Environment=IZZY_APPLY=on
+
+# remap-interfaces is non-destructive + commits only when device names actually
+# change; apply re-renders the tree to live services. Both are idempotent, so a
+# boot where nothing changed is a clean no-op.
+ExecStart=/opt/izzy/venv/bin/izzy-ctl remap-interfaces
+ExecStart=/opt/izzy/venv/bin/izzy-ctl apply
+
+[Install]
+WantedBy=multi-user.target

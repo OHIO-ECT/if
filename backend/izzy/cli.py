@@ -20,6 +20,8 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("init", help="initialise the git config tree")
     sub.add_parser("apply", help="render + apply the current tree to live services")
     sub.add_parser("detect-interfaces", help="populate interfaces.csv from the system NICs")
+    sub.add_parser("remap-interfaces",
+                   help="re-pin interface devices to the present NICs (keeps addressing)")
     args = parser.parse_args(argv)
 
     if args.cmd == "detect-interfaces":
@@ -31,6 +33,31 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         CsvStore().save_interfaces(items)
         print("Interfaces populated: " + ", ".join(f"{i.name}={i.device}" for i in items))
+        return 0
+
+    if args.cmd == "remap-interfaces":
+        from .netdetect import build_interfaces_from_nics, remap_interface_devices
+        from .store import CsvStore
+        store = CsvStore()
+        existing = store.load_interfaces()
+        if not existing:
+            # Fresh box with no interfaces yet: fall back to a full detect.
+            existing = build_interfaces_from_nics()
+            if not existing:
+                print("No NICs detected; left interfaces.csv unchanged.")
+                return 0
+        remapped, changed = remap_interface_devices(existing)
+        if not changed:
+            print("Interfaces already match the present NICs; nothing to do.")
+            return 0
+        store.save_interfaces(remapped)
+        # Commit so the boot-time remap does not leave the tree dirty (a spuriously
+        # lit Commit badge on a fresh clone).
+        git = GitStore()
+        git.init_if_needed()
+        git.add_all()
+        git.commit("auto: remap interface devices to present NICs")
+        print("Interfaces remapped: " + ", ".join(f"{i.name}={i.device}" for i in remapped))
         return 0
 
     GitStore().init_if_needed()

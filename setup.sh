@@ -16,6 +16,8 @@
 #                    touch networking (use on a box you don't want to reconfigure).
 #   --keep-networkd  leave systemd-networkd managing interfaces (skip the NetworkManager flip).
 #   --yes            skip the "this reconfigures the box" confirmation prompt.
+#   --no-reboot      do not offer the end-of-run reboot (net.ifnames=0 needs one to
+#                    take effect; without it NICs stay ens* until the next reboot).
 #
 # WARNING: by default this flips interface management to NetworkManager, frees
 # port 53 from systemd-resolved, and applies a live nftables ruleset. That is the
@@ -36,12 +38,14 @@ INSTALL_ONLY=0
 KEEP_NETWORKD=0
 ASSUME_YES=0
 UPDATE=0
+NO_REBOOT=0
 for arg in "$@"; do
   case "$arg" in
     --update) UPDATE=1 ;;
     --install-only) INSTALL_ONLY=1 ;;
     --keep-networkd) KEEP_NETWORKD=1 ;;
     --yes|-y) ASSUME_YES=1 ;;
+    --no-reboot) NO_REBOOT=1 ;;
     *) echo "unknown flag: $arg" >&2; exit 2 ;;
   esac
 done
@@ -99,6 +103,42 @@ install_sudoers() {
     warn "Generated sudoers failed visudo validation; NOT installing (check the template)."
   fi
   rm -f "$tmp"
+}
+
+# Set the box hostname to the teaching firewall name and keep /etc/hosts in sync,
+# so the prompt, the Web UI, and sudo all show 'izzy-firewall'. Idempotent: a no-op
+# once the name is already set.
+set_hostname() {
+  local want="izzy-firewall" cur
+  cur="$(hostname 2>/dev/null || true)"
+  if [ "$cur" != "$want" ]; then
+    log "Setting hostname to '$want' (was '${cur:-unset}')..."
+    hostnamectl set-hostname "$want" 2>/dev/null || printf '%s\n' "$want" > /etc/hostname
+    # Repoint the 127.0.1.1 loopback line at the new name (replace, do not
+    # duplicate); append one only if no such line exists yet.
+    if grep -qE '^127\.0\.1\.1[[:space:]]' /etc/hosts; then
+      sed -i -E "s/^127\.0\.1\.1[[:space:]].*/127.0.1.1 $want/" /etc/hosts
+    else
+      printf '127.0.1.1 %s\n' "$want" >> /etc/hosts
+    fi
+  fi
+}
+
+# Disable predictable / biosdevname NIC naming so interfaces come up as eth0, eth1,
+# ... in stable positional order (reinforces IF's positional WAN/LAN/OPT detect).
+# Installed as a grub.d drop-in that overrides GRUB_CMDLINE_LINUX (grub-mkconfig
+# sources /etc/default/grub.d/*.cfg after /etc/default/grub). Idempotent; takes
+# effect on the next reboot.
+install_grub_cmdline() {
+  local src="$SCRIPT_DIR/deploy/default/grub.d/99-izzy.cfg"
+  [ -f "$src" ] || { warn "missing $src; skipping grub cmdline drop-in."; return 0; }
+  log "Installing GRUB cmdline drop-in (net.ifnames=0 biosdevname=0)..."
+  install -D -m0644 "$src" /etc/default/grub.d/99-izzy.cfg
+  if command -v update-grub >/dev/null 2>&1; then
+    update-grub >/dev/null 2>&1 || warn "update-grub failed; run 'sudo update-grub' manually."
+  else
+    warn "update-grub not found; drop-in installed but grub.cfg not regenerated."
+  fi
 }
 
 # Map the box's own hostname to loopback when it does not already resolve, so sudo
@@ -181,11 +221,15 @@ if [ "$UPDATE" -eq 1 ]; then
   [ -d "$VENV_DIR" ] || python3 -m venv "$VENV_DIR"
   "$VENV_DIR/bin/pip" install -q -e "$APP_DIR/backend" >/dev/null
   install -m0644 "$SCRIPT_DIR/deploy/systemd/izzy-backend.service" /etc/systemd/system/izzy-backend.service
+  install -m0644 "$SCRIPT_DIR/deploy/systemd/izzy-detect.service" /etc/systemd/system/izzy-detect.service
   install -m0644 "$SCRIPT_DIR/deploy/nginx/izzy.conf" /etc/nginx/sites-available/izzy.conf
   ln -sf /etc/nginx/sites-available/izzy.conf /etc/nginx/sites-enabled/izzy.conf
   systemctl daemon-reload
+  systemctl enable izzy-detect >/dev/null 2>&1 || true
   systemctl restart izzy-backend
   systemctl reload nginx 2>/dev/null || systemctl restart nginx
+  set_hostname
+  install_grub_cmdline
   ensure_hostname
   install_sudoers
   install_desktop_icon
@@ -287,15 +331,22 @@ install -m0644 "$SCRIPT_DIR/deploy/tmpfiles.d/izzy.conf" /etc/tmpfiles.d/izzy.co
 systemd-tmpfiles --create /etc/tmpfiles.d/izzy.conf || true
 
 # ---- 7. service units ------------------------------------------------------
-log "Installing systemd unit + nginx site..."
+log "Installing systemd units + nginx site..."
 install -m0644 "$SCRIPT_DIR/deploy/systemd/izzy-backend.service" /etc/systemd/system/izzy-backend.service
+install -m0644 "$SCRIPT_DIR/deploy/systemd/izzy-detect.service" /etc/systemd/system/izzy-detect.service
 install -m0644 "$SCRIPT_DIR/deploy/nginx/izzy.conf" /etc/nginx/sites-available/izzy.conf
 ln -sf /etc/nginx/sites-available/izzy.conf /etc/nginx/sites-enabled/izzy.conf
 rm -f /etc/nginx/sites-enabled/default
 systemctl daemon-reload
+# Boot-time interface remap (re-pin device names after the net.ifnames rename / on
+# a clone, then apply). Enabled so it runs every boot; idempotent when nothing moved.
+systemctl enable izzy-detect >/dev/null 2>&1 || true
 
-# Admin conveniences: resolve own hostname for sudo, grant scoped passwordless
-# live-push, and drop a browser launcher for the web UI on the admin's desktop.
+# Admin conveniences: name the box, disable predictable NIC naming, resolve own
+# hostname for sudo, grant scoped passwordless live-push, and drop a browser
+# launcher for the web UI on the admin's desktop.
+set_hostname
+install_grub_cmdline
 ensure_hostname
 install_sudoers
 install_desktop_icon
@@ -360,3 +411,33 @@ echo "    Login  : admin / admin"
 echo
 echo "    Backend:  systemctl status izzy-backend"
 echo "    Logs:     journalctl -u izzy-backend -f"
+
+# ---- 11. reboot to activate net.ifnames=0 ----------------------------------
+# net.ifnames=0 (the grub.d drop-in) only takes effect on a reboot. Until then the
+# NICs keep their predictable names (ens*). On the reboot they become eth0..ethN and
+# izzy-detect re-pins + re-applies the interfaces automatically. Only offer this on a
+# full provision, only when a non-eth NIC is still present (a reboot is actually
+# needed), and never non-interactively or with --no-reboot.
+if [ "$INSTALL_ONLY" -eq 0 ] && [ "$UPDATE" -eq 0 ]; then
+  needs_rename=0
+  for d in $(ls /sys/class/net 2>/dev/null | sort); do
+    case "$d" in lo|docker*|veth*|br-*|virbr*|tun*|tap*|vnet*|eth*) continue;; esac
+    needs_rename=1; break
+  done
+  if [ "$needs_rename" -eq 1 ]; then
+    echo
+    warn "net.ifnames=0 is set but not active yet: a reboot renames the NICs to"
+    warn "eth0..ethN, after which izzy-detect re-pins and re-applies them automatically."
+    if [ "$NO_REBOOT" -eq 1 ] || [ ! -t 0 ]; then
+      warn "Reboot when ready:  sudo reboot   (skipped: --no-reboot or non-interactive)."
+    else
+      read -r -p "Reboot now to activate eth0.. naming and remap interfaces? [y/N] " ans
+      if [ "${ans,,}" = "y" ]; then
+        log "Rebooting..."
+        reboot
+      else
+        warn "Not rebooting. Run 'sudo reboot' later to activate eth0.. naming."
+      fi
+    fi
+  fi
+fi
