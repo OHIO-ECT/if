@@ -266,7 +266,7 @@
         <div x-show="view==='interfaces'">
           <h2 class="section-title">Interfaces</h2>
           <p class="section-sub">Logical name → kernel device. Everything else references the logical name.</p>
-          <table class="rules">
+          <table class="rules" style="width:auto">
             <thead><tr><th>Enabled</th><th>Name</th><th>Device</th><th title="Turn the DHCP client on or off for this interface. On = the interface gets its IPv4 address automatically from an upstream DHCP server, and IPv4 and Gateway are grayed out. Off = enter a static address and gateway.">DHCP</th><th title="Static IPv4 host address for this interface (no mask), e.g. 10.0.0.254, with the prefix length chosen in the pull-down. To make the interface a DHCP client instead, turn on the DHCP toggle to the left.">IPv4</th><th>Gateway</th><th>Description</th><th></th></tr></thead>
             <tbody>
               <template x-for="(i,idx) in interfaces" :key="idx">
@@ -285,12 +285,12 @@
                   </td>
                   <td><button class="pill" :class="isDhcp(i)?'on':'off'" @click="toggleDhcp(i)" x-text="isDhcp(i)?'on':'off'"></button></td>
                   <td>
-                    <input :value="cidrIp(i,'ipv4_address')" @input="setCidrIp(i,'ipv4_address',$event.target.value)" size="13" class="mono" :disabled="isDhcp(i)" placeholder="10.0.0.254" title="Static IPv4 host address (no mask), e.g. 10.0.0.254. Pick the prefix length in the dropdown. For DHCP, turn on the DHCP toggle." />
+                    <input :value="cidrIp(i,'ipv4_address')" @input="setCidrIp(i,'ipv4_address',$event.target.value)" size="16" class="mono" :disabled="isDhcp(i)" placeholder="10.0.0.254" title="Static IPv4 host address (no mask), e.g. 10.0.0.254. Pick the prefix length in the dropdown. For DHCP, turn on the DHCP toggle." />
                     <select class="mask" :value="cidrPrefix(i,'ipv4_address')" @change="setCidrPrefix(i,'ipv4_address',$event.target.value)" :disabled="isDhcp(i)">
                       <template x-for="p in prefixes" :key="p"><option :value="p" x-text="'/'+p"></option></template>
                     </select>
                   </td>
-                  <td><input x-model="i.ipv4_gateway" size="14" class="mono" :disabled="isDhcp(i)" placeholder="10.0.0.1" /></td>
+                  <td><input x-model="i.ipv4_gateway" size="16" class="mono" :disabled="isDhcp(i)" placeholder="10.0.0.1" /></td>
                   <td><input x-model="i.description" size="10" /></td>
                   <td><button class="btn sm danger" @click="removeRow('interfaces',idx)">✕</button></td>
                 </tr>
