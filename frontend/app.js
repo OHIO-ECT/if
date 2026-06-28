@@ -412,6 +412,20 @@ function izzyApp() {
     },
     setCidrIp(obj, field, ip) {
       ip = (ip || '').trim();
+      // Accept a pasted CIDR like "132.235.205.76/26": peel the prefix off into
+      // the mask pull-down instead of leaving it stuck in the address box. A
+      // valid /1../32 moves to _pfx AND the combined field so the dropdown
+      // reflects it; a bogus prefix is just stripped, keeping the box clean.
+      if (ip.includes('/')) {
+        const parts = ip.split('/');
+        ip = parts[0].trim();
+        const pfx = (parts[1] || '').trim();
+        if (/^\d+$/.test(pfx) && +pfx >= 1 && +pfx <= 32) {
+          obj._pfx = pfx;
+          obj[field] = ip ? ip + '/' + pfx : '';
+          return;
+        }
+      }
       obj[field] = ip ? ip + '/' + this.cidrPrefix(obj, field) : '';
     },
     setCidrPrefix(obj, field, prefix) {

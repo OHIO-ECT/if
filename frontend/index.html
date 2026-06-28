@@ -196,7 +196,7 @@
                     </td>
                     <td><span class="counter" x-text="counterFor(r.id)"></span></td>
                     <td><button class="pill" :class="r.log?'on':'off'" @click="toggleLog(r)" x-text="r.log?'on':'off'"></button></td>
-                    <td>
+                    <td class="rule-actions">
                       <button class="btn sm ghost" :disabled="r.locked" @click="openEdit(r)">edit</button>
                       <button class="btn sm danger" :disabled="r.locked" @click="removeRule(r)" x-text="r.locked ? '🔒' : '✕'"></button>
                     </td>

@@ -8,7 +8,13 @@ doubles as a map into the code.
 
 ## Remaining
 
-Nothing queued - the backlog is clear. The most recent ships are **U12** (UI layout / split CIDR inputs / dropdowns / table density), **F6** (tcp/udp combined protocol), and **P7** (config-defaults ship eth0/eth1), after **P5** (stable `eth0..` NIC names via net.ifnames=0 + hostname izzy-firewall) and **P6** (boot-time non-destructive interface remap + setup.sh reboot prompt).
+| ID | Feature | Tier | Notes |
+| --- | --- | --- | --- |
+| P8 | GNS3 templating clean-up script | M | Clean up the `~/if` folder for GNS3 templating. Create a `clean-up.sh` script that removes all Claude / GitHub information from the system, so the box is ready to be saved as a GNS3 template. Targets include the `.git` tree, `git-go.sh`, `CLAUDE.md`, `.gitignore`, any `~/.claude` / Claude Code state, and any other developer/VCS artifacts that should not ship in a student template. |
+| F7 | IPv6 support (full) | XL | First-class IPv6 across the stack, not just the F2 mode gate. Scope: Rules, Interfaces, DNS, Routing, Router Advertisements (RA), SLAAC, DHCPv6, NAT64, Prefix Delegation (PD), and more as identified. Each maps onto the existing renderers (nft / NetworkManager / dnsmasq) and the `ipv6_enabled` setting. |
+| F8 | Zone-based firewall | XL | Add a zone-based firewall model on top of (or alongside) the existing rule engine. Two-way conversion: convert from existing rules to Zones, and convert from Zones back to rules, so a class can move between the two mental models without losing config. |
+
+The most recent ships are **U12** (UI layout / split CIDR inputs / dropdowns / table density), **F6** (tcp/udp combined protocol), and **P7** (config-defaults ship eth0/eth1), after **P5** (stable `eth0..` NIC names via net.ifnames=0 + hostname izzy-firewall) and **P6** (boot-time non-destructive interface remap + setup.sh reboot prompt).
 
 ## Deferred
 

@@ -222,6 +222,8 @@ table.rules tr.locked td { background: #f4f2ec; }
 table.rules tr.disabled td { opacity: .5; }
 /* The order buttons work on disabled rules, so don't grey them out. */
 table.rules tr.disabled td.rule-order { opacity: 1; }
+/* A disabled rule is still editable, so keep its Edit/remove buttons readable. */
+table.rules tr.disabled td.rule-actions { opacity: 1; }
 /* A disabled input (e.g. IPv4/Gateway while the DHCP client is on) reads as grayed out. */
 table.rules input:disabled, table.rules select:disabled { opacity: .45; cursor: not-allowed; }
 /* Compact prefix-length (/NN) pull-down that sits next to its address box. */
