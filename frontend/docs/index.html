@@ -58,19 +58,21 @@
 
     <h2>The firewall model</h2>
     <ul>
-      <li><strong>Inbound only.</strong> Student rules compile into the <code>forward</code> chain. First match, top to bottom; CSV row order is evaluation order.</li>
-      <li><strong>Ships open.</strong> Per-interface "Allow All" rules sit above one shared, visible "Default Deny". You say no by pausing an Allow All or inserting deny rows above it.</li>
+      <li><strong>Inbound, first-match.</strong> First match wins, top to bottom; CSV row order is evaluation order. Each rule has a <strong>direction</strong>: <code>through</code> (routed, the <code>forward</code> chain) or <code>to firewall</code> (to the box itself, the <code>input</code> chain).</li>
+      <li><strong>LAN open, WAN protected.</strong> The LAN ships with "Allow All" enabled (clients reach the internet through NAT); the WAN ships protected, with only return traffic, ping, and DHCP allowed in. Each is a real, visible row above one shared "Default Deny".</li>
       <li><strong>Default Deny</strong> is one locked row that cannot be deleted, moved, or disabled; only its action toggles between <code>drop</code> and <code>reject</code>.</li>
       <li><strong>IPv6 blocked by default</strong> until enabled in Settings.</li>
-      <li><strong>Anti-lockout.</strong> Management access (UI and SSH) is allowed on every interface, so a student structurally cannot firewall off the UI.</li>
+      <li><strong>Anti-lockout.</strong> The on-box localhost UI is always allowed (<code>iif "lo"</code>) and the LAN ships with a locked "Management" rule, so you cannot fully lock yourself out.</li>
+      <li><strong>NAT.</strong> A source-network list masquerades out the WAN (the LAN by default) so inside clients reach the uplink; destination NAT (port forwarding) exposes an internal service. Both live on the NAT page.</li>
     </ul>
 
     <h2>Lifecycle</h2>
     <p>Intent lives in git-tracked CSV files. <code>stage</code> writes an edit;
     <code>apply</code> validates, renders, dry-checks with <code>nft -c</code>, applies,
     and commits (optionally with a commit-confirm dead-man timer). <code>rollback</code>,
-    <code>diff</code>, <code>savepoint</code>, <code>export</code>, <code>import</code>,
-    and <code>reset</code> round it out.</p>
+    <code>diff</code>, <code>savepoint</code>, Config Backup (zip export) / Config Restore
+    (import), and <code>reset</code> (re-seeds from the shipped defaults, so it matches a
+    fresh install) round it out.</p>
 
     <h2>More</h2>
     <div class="cards">

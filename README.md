@@ -1,6 +1,6 @@
 # Izzy Firewall (IF)
 
-A teaching firewall for university networking labs (Ohio University, McClure School / Emerging Communication Technologies). It runs on a single Ubuntu 24.04 VM in GNS3 and ships behaving as a fully open router. The student's job is to write the rules that say no.
+A teaching firewall for university networking labs (Ohio University, McClure School / Emerging Communication Technologies). It runs on a single Ubuntu 24.04 VM in GNS3 and ships as a working edge router: the LAN reaches the internet through NAT, the WAN is protected by a single visible Default Deny, and the student's job is to write the rules that say no.
 
 > The teaching thesis: **a firewall is a router that can say no.** The "Allow All" and "Default Deny" rules are real, visible rows, not hidden behavior, and the compiled `nft` output is something the UI shows you, not magic it hides.
 
@@ -38,16 +38,17 @@ The security boundary: nginx never runs `nft` and never touches the config tree.
 
 ### The firewall model
 
-- **Inbound only.** Student rules compile into the `forward` chain. First match, top to bottom; CSV row order is evaluation order.
-- **Ships open.** Per-interface IPv4 "Allow All" rules sit above one shared, visible "Default Deny". You say no by pausing an Allow All (global no for that interface) or inserting deny rows above it (targeted no).
+- **Inbound, first-match.** First match wins, top to bottom; CSV row order is evaluation order. Each rule has a **direction**: `through` (routed traffic, the `forward` chain) or `to firewall` (traffic to the box itself, the `input` chain).
+- **LAN open, WAN protected.** The LAN ships with its "Allow All" enabled (clients reach the internet through NAT); the WAN ships with its "Allow All" paused and only return traffic (`established,related`), ping, and DHCP allowed in. Each is a real, visible row. You say no by pausing an Allow All (global no for that interface) or inserting deny rows above it (targeted no).
 - **Default Deny** is one locked row (`interface=any`, `family=any`). It cannot be deleted, moved, or disabled; only its action toggles between `drop` and `reject` (the hang vs refused lesson). The UI paints it at the bottom of every interface view.
-- **No default established/related rule.** Return traffic flows because the box ships open. The statefulness lesson arrives when a student writes their first deny, breaks their own return traffic, and discovers `state=established,related`.
+- **Statefulness is visible.** The WAN ships with an explicit `established,related` rule so its replies work while it is otherwise closed. The LAN ships fully open, so the statefulness lesson still arrives when a student locks the LAN down, breaks their own return traffic, and rediscovers `state=established,related`.
 - **IPv6 blocked by default.** With `ipv6_enabled=false`, IPv6 falls through to the `family=any` Default Deny. The daemon (not just the UI) rejects `family=ipv6` rules while IPv6 mode is off.
-- **Anti-lockout.** Management access (UI and SSH) is input-chain traffic, allowed on every interface. Student rules only ever touch the `forward` chain, so a student structurally cannot firewall off the UI.
+- **Anti-lockout.** The on-box localhost UI is always allowed (`iif "lo"`), so you cannot fully lock yourself out, and the LAN ships with a locked "Management" rule so the LAN can always reach the box. `to firewall` rules govern management access per interface.
+- **NAT.** A source-network list masquerades out the WAN (the LAN by default), so LAN/OPT clients reach the uplink; destination NAT (port forwarding / redirection) exposes an internal service. Both live on the NAT page.
 
 ### Lifecycle (VyOS-style verbs over git)
 
-`stage` (every edit) writes the CSV and `git add`s it. `apply` validates, renders, dry-checks with `nft -c`, applies atomically, and commits. `apply` with **commit-confirm** arms a dead-man timer that auto-reverts if you do not `confirm` in time. `rollback`, `diff`, `savepoint`, `export` (zip), `import`, and `reset` (back to the `default` tag) round it out. Every restore path ends in re-render-and-reapply, so the tree and live services never diverge.
+`stage` (every edit) writes the CSV and `git add`s it. `apply` validates, renders, dry-checks with `nft -c`, applies atomically, and commits. `apply` with **commit-confirm** arms a dead-man timer that auto-reverts if you do not `confirm` in time. `rollback`, `diff`, `savepoint`, **Config Backup** (zip export, filename `YYYY_MM_DD-hhmmss-izzy-config.zip`), **Config Restore** (import), and `reset` (re-seeds from the shipped `config-defaults`, so Reset to Defaults matches a fresh install) round it out. Every restore path ends in re-render-and-reapply, so the tree and live services never diverge.
 
 ## Repository layout
 
@@ -59,16 +60,16 @@ if/
     store/                 atomic CSV store + git store
     renderers/             nft.py, dnsmasq.py, networkmanager.py (pure: tree in, text out)
     apply.py               validate -> render -> nft -c -> apply -> commit-confirm timer
-    api/v1/                rules, interfaces, dhcp, dns, routes, settings, system, config, auth
+    api/v1/                rules, interfaces, dhcp, dns, routes, nat, settings, system, config, auth
     cli.py                 izzy-ctl init / apply (used by setup.sh)
   frontend/                static ENE-styled UI (vanilla JS + vendored Alpine, no build)
-  config-defaults/         the shipped default CSV tree (== the `default` git tag)
+  config-defaults/         the shipped default CSV tree (what a fresh install and Reset to Defaults both seed from)
   deploy/                  nginx site, systemd unit, tmpfiles, sysctl, netplan (NM renderer flip)
 ```
 
 ## API
 
-JSON over `/api/v1`, versioned from day one, with auto-generated Swagger at `/docs`. The UI is just the first client; scripts authenticate with HTTP Basic (`admin` / `admin`) and get the same endpoints. Example:
+JSON over `/api/v1`, versioned from day one, with auto-generated Swagger at `/api/v1/docs` (the top-level `/docs` is the static project documentation). The UI is just the first client; scripts authenticate with HTTP Basic (`admin` / `admin`) and get the same endpoints. Example:
 
 ```bash
 curl -u admin:admin http://<box-ip>/api/v1/rules
@@ -111,4 +112,4 @@ The first test asserts the default tree compiles to the exact expected nft rules
 
 ## Out of scope (v1)
 
-Outbound/egress filtering, zone-based firewalling, VPN, IDS/IPS, QoS, HA, NAT (a natural v1.x addition), source-port matching, ICMP-type granularity, named aliases, time-based rules, and input-chain device rules. The free-text columns in `rules.csv` leave room to add aliases later without a schema change.
+Outbound/egress filtering, zone-based firewalling, VPN, IDS/IPS, QoS, HA, source-port matching, ICMP-type granularity, named aliases, and time-based rules. The free-text columns in `rules.csv` leave room to add aliases later without a schema change.
