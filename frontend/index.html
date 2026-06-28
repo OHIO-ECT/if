@@ -266,7 +266,7 @@
         <div x-show="view==='interfaces'">
           <h2 class="section-title">Interfaces</h2>
           <p class="section-sub">Logical name → kernel device. Everything else references the logical name.</p>
-          <table class="rules" style="width:auto">
+          <table class="rules">
             <thead><tr><th>Enabled</th><th>Name</th><th>Device</th><th title="Turn the DHCP client on or off for this interface. On = the interface gets its IPv4 address automatically from an upstream DHCP server, and IPv4 and Gateway are grayed out. Off = enter a static address and gateway.">DHCP</th><th title="Static IPv4 host address for this interface (no mask), e.g. 10.0.0.254, with the prefix length chosen in the pull-down. To make the interface a DHCP client instead, turn on the DHCP toggle to the left.">IPv4</th><th>Gateway</th><th>Description</th><th></th></tr></thead>
             <tbody>
               <template x-for="(i,idx) in interfaces" :key="idx">
@@ -291,7 +291,7 @@
                     </select>
                   </td>
                   <td><input x-model="i.ipv4_gateway" size="16" class="mono" :disabled="isDhcp(i)" placeholder="10.0.0.1" /></td>
-                  <td><input x-model="i.description" size="10" /></td>
+                  <td><input x-model="i.description" size="18" /></td>
                   <td><button class="btn sm danger" @click="removeRow('interfaces',idx)">✕</button></td>
                 </tr>
               </template>
@@ -361,9 +361,9 @@
                   </td>
                   <td><select x-model="p.protocol"><option value="tcp">tcp</option><option value="udp">udp</option></select></td>
                   <td><input x-model="p.external_port" size="5" class="mono" /></td>
-                  <td><input x-model="p.internal_ip" size="13" class="mono" /></td>
+                  <td><input x-model="p.internal_ip" size="16" class="mono" placeholder="10.0.0.5" /></td>
                   <td><input x-model="p.internal_port" size="5" class="mono" placeholder="(same)" /></td>
-                  <td><input x-model="p.source" size="12" class="mono" placeholder="any" /></td>
+                  <td><input x-model="p.source" size="18" class="mono" placeholder="any" title="Optional source network (CIDR), e.g. 203.0.113.0/24. Blank = any source." /></td>
                   <td><input x-model="p.description" size="12" /></td>
                   <td><button class="btn sm danger" @click="removeRow('portforwards',idx)">✕</button></td>
                 </tr>
@@ -391,11 +391,11 @@
                       <template x-for="i in interfaces" :key="i.name"><option :value="i.name" x-text="i.name"></option></template>
                     </select>
                   </td>
-                  <td><input x-model="s.range_start" size="12" class="mono" /></td>
-                  <td><input x-model="s.range_end" size="12" class="mono" /></td>
+                  <td><input x-model="s.range_start" size="16" class="mono" placeholder="10.0.0.100" /></td>
+                  <td><input x-model="s.range_end" size="16" class="mono" placeholder="10.0.0.200" /></td>
                   <td><input x-model="s.lease_time" size="5" placeholder="12h" title="Lease time = number + unit: s (seconds), m (minutes), h (hours), d (days), or 'infinite'. A bare number means seconds. Default 12h (12 hours)." /></td>
-                  <td><input x-model="s.gateway" size="12" class="mono" /></td>
-                  <td><input x-model="s.dns" size="18" class="mono" placeholder="ip[,ip,...]" title="One or more DNS servers; comma-separate for multiple, e.g. 8.8.8.8,8.8.4.4" /></td>
+                  <td><input x-model="s.gateway" size="16" class="mono" placeholder="10.0.0.254" /></td>
+                  <td><input x-model="s.dns" size="16" class="mono" placeholder="ip[,ip,...]" title="One or more DNS servers; comma-separate for multiple, e.g. 8.8.8.8,8.8.4.4" /></td>
                   <td><input x-model="s.description" size="10" /></td>
                   <td><button class="btn sm danger" @click="removeRow('dhcp',idx)">✕</button></td>
                 </tr>
@@ -413,7 +413,7 @@
           <h2 class="section-title">DNS</h2>
           <p class="section-sub">Upstreams and static host records, rendered into dnsmasq.</p>
           <table class="rules">
-            <thead><tr><th>Enabled</th><th>Type</th><th>Name</th><th>Address</th><th>Desc</th><th></th></tr></thead>
+            <thead><tr><th>Enabled</th><th>Type</th><th>Name</th><th>Address</th><th>Description</th><th></th></tr></thead>
             <tbody>
               <template x-for="(d,idx) in dns" :key="idx">
                 <tr>
@@ -421,9 +421,9 @@
                   <td>
                     <select x-model="d.type"><option value="upstream">upstream</option><option value="host">host</option></select>
                   </td>
-                  <td><input x-model="d.name" size="12" class="mono" /></td>
-                  <td><input x-model="d.address" size="14" class="mono" /></td>
-                  <td><input x-model="d.description" size="12" /></td>
+                  <td><input x-model="d.name" size="16" class="mono" /></td>
+                  <td><input x-model="d.address" size="16" class="mono" placeholder="132.235.9.75" /></td>
+                  <td><input x-model="d.description" size="24" /></td>
                   <td><button class="btn sm danger" @click="removeRow('dns',idx)">✕</button></td>
                 </tr>
               </template>
@@ -477,8 +477,8 @@
               <template x-for="(r,idx) in routes" :key="idx">
                 <tr>
                   <td><button class="pill" :class="r.enabled?'on':'off'" @click="r.enabled=!r.enabled" x-text="r.enabled?'on':'off'"></button></td>
-                  <td><input x-model="r.destination" size="16" class="mono" /></td>
-                  <td><input x-model="r.gateway" size="14" class="mono" /></td>
+                  <td><input x-model="r.destination" size="18" class="mono" placeholder="10.0.0.0/24" /></td>
+                  <td><input x-model="r.gateway" size="16" class="mono" placeholder="10.0.0.1" /></td>
                   <td>
                     <select x-model="r.interface">
                       <option value="">(any)</option>

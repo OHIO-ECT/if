@@ -211,9 +211,11 @@ body {
 .zone { border: 1.5px solid var(--border); border-radius: 0 10px 10px 10px; padding: 12px; background: var(--panel); }
 .zone.wan { border-color: var(--wan-line); background: linear-gradient(0deg, var(--panel), var(--panel)); }
 .zone.lan { border-color: var(--lan-line); }
-table.rules { width: 100%; border-collapse: collapse; font-size: 13px; }
-table.rules th { text-align: left; color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; padding: 6px 8px; border-bottom: 1px solid var(--border); }
-table.rules td { padding: 7px 8px; border-bottom: 1px solid #efeee9; vertical-align: middle; }
+/* Tables hug their content (was width:100%, which stretched them and dumped the
+   slack into big gaps between columns). */
+table.rules { width: auto; border-collapse: collapse; font-size: 13px; }
+table.rules th { text-align: left; color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; padding: 6px 5px; border-bottom: 1px solid var(--border); }
+table.rules td { padding: 7px 5px; border-bottom: 1px solid #efeee9; vertical-align: middle; }
 table.rules tr.locked td { background: #f4f2ec; }
 table.rules tr.disabled td { opacity: .5; }
 /* The order buttons work on disabled rules, so don't grey them out. */
