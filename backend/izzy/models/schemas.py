@@ -15,7 +15,7 @@ from typing import ClassVar, Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
 
-PROTOCOLS = {"", "tcp", "udp", "icmp"}
+PROTOCOLS = {"", "tcp", "udp", "tcp_udp", "icmp"}
 STATES = {"", "new", "established,related"}
 
 
@@ -97,7 +97,8 @@ class Rule(CsvModel):
     def _check_protocol(cls, v: str) -> str:
         if v not in PROTOCOLS:
             raise ValueError(
-                f"'protocol' must be one of tcp, udp, icmp, or blank for any (got {v!r})."
+                f"'protocol' must be one of tcp, udp, tcp_udp, icmp, or blank for any "
+                f"(got {v!r})."
             )
         return v
 
@@ -117,9 +118,9 @@ class Rule(CsvModel):
     def _check_consistency(self) -> "Rule":
         # dest_port only makes sense for tcp/udp.
         if self.dest_port:
-            if self.protocol not in {"tcp", "udp"}:
+            if self.protocol not in {"tcp", "udp", "tcp_udp"}:
                 raise ValueError(
-                    "'dest_port' is only valid when 'protocol' is tcp or udp "
+                    "'dest_port' is only valid when 'protocol' is tcp, udp, or tcp_udp "
                     f"(this rule has protocol={self.protocol or 'any'!r}). "
                     "A port number has no meaning without TCP or UDP."
                 )

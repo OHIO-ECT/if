@@ -188,7 +188,7 @@ function izzyApp() {
       const parts = [];
       if (r.source) parts.push("from " + r.source);
       if (r.destination) parts.push("to " + r.destination);
-      if (r.protocol) parts.push(r.protocol + (r.dest_port ? ":" + r.dest_port : ""));
+      if (r.protocol) parts.push((r.protocol === "tcp_udp" ? "tcp/udp" : r.protocol) + (r.dest_port ? ":" + r.dest_port : ""));
       if (r.state) parts.push("state " + r.state);
       return parts.length ? parts.join(" ") : "any";
     },

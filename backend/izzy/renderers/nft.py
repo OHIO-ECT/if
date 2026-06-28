@@ -61,6 +61,12 @@ def _render_rule(rule: Rule, dev_map: dict[str, str]) -> str:
             tokens.append(_render_ports(rule.protocol, rule.dest_port))
         else:
             tokens.append(f"meta l4proto {rule.protocol}")
+    elif rule.protocol == "tcp_udp":
+        # Match TCP and UDP together. l4proto restricts to the two, and `th dport`
+        # (transport-header port) reads the port for either, so one rule covers both.
+        tokens.append("meta l4proto { tcp, udp }")
+        if rule.dest_port:
+            tokens.append(_render_ports("th", rule.dest_port))
     elif rule.protocol == "icmp":
         tokens.append("meta l4proto ipv6-icmp" if rule.family == "ipv6" else "meta l4proto icmp")
 

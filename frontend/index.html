@@ -538,7 +538,7 @@
             <select x-model="form.family"><option value="ipv4">ipv4</option><option value="ipv6">ipv6</option><option value="any">any (deny only)</option></select>
           </div>
           <div class="field"><label>Protocol</label>
-            <select x-model="form.protocol"><option value="">any</option><option value="tcp">tcp</option><option value="udp">udp</option><option value="icmp">icmp</option></select>
+            <select x-model="form.protocol"><option value="">any</option><option value="tcp">tcp</option><option value="udp">udp</option><option value="tcp_udp">tcp/udp</option><option value="icmp">icmp</option></select>
           </div>
           <div class="field mono"><label>Source (IP/CIDR, blank=any)</label><input x-model="form.source" placeholder="10.0.0.0/24" /></div>
           <div class="field mono"><label>Destination (IP/CIDR, blank=any)</label><input x-model="form.destination" placeholder="" /></div>
