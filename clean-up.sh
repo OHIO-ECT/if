@@ -109,7 +109,10 @@ vscode_connected() {
   [ -n "$pids" ] || return 1
   command -v ss >/dev/null 2>&1 || return 0
   for p in $pids; do
-    if ss -tnp state established 2>/dev/null | grep "pid=$p," | grep -q "127.0.0.1"; then
+    # Match the loopback tunnel by FAMILY, not by port: ports are picked fresh on
+    # every connection, but the live data channel is always an ESTABLISHED socket
+    # on a loopback address (IPv4 127.0.0.1 or IPv6 [::1]) owned by this process.
+    if ss -tnp state established 2>/dev/null | grep "pid=$p," | grep -Eq '127\.0\.0\.1|\[::1\]'; then
       return 0
     fi
   done
