@@ -8,6 +8,10 @@
 #   - VCS artifacts in the repo + live install (.git, .gitignore, git-go.sh,
 #     CLAUDE.md, .github, .gitattributes)
 #   - Claude Code state          ($HOME/.claude, $HOME/.claude.json, caches)
+#   - Developer tool caches/cfg   ($HOME/.cache, $HOME/.config, $HOME/.copilot,
+#                                  $HOME/.dotnet)
+#   - Browser / desktop identity  ($HOME/.mozilla, GNOME keyring, Evolution mail,
+#                                  Trash, $HOME/.wget-hsts)
 #   - GitHub credentials/config   ($HOME/.config/gh, $HOME/.gitconfig,
 #                                  $HOME/.git-credentials)
 #   - VS Code Remote-SSH server   ($HOME/.vscode-server*, $HOME/.vscode)
@@ -104,7 +108,7 @@ if ! $DRY_RUN && ! $ASSUME_YES; then
 fi
 
 echo
-echo "[1/5] VCS / repo artifacts"
+echo "[1/7] VCS / repo artifacts"
 for loc in "${REPO_DIRS[@]}"; do
   [ -d "$loc" ] || continue
   purge "$loc/.git"
@@ -116,7 +120,7 @@ for loc in "${REPO_DIRS[@]}"; do
 done
 
 echo
-echo "[2/5] Claude Code state"
+echo "[2/7] Claude Code state"
 purge "$HOME_DIR/.claude"
 for f in "$HOME_DIR"/.claude.json "$HOME_DIR"/.claude.json.backup "$HOME_DIR"/.claude.json.*; do
   purge "$f"
@@ -127,19 +131,34 @@ for d in "$HOME_DIR"/.cache/claude*; do
 done
 
 echo
-echo "[3/5] GitHub credentials / config"
+echo "[3/7] Developer tool caches / config"
+purge "$HOME_DIR/.cache"
+purge "$HOME_DIR/.config"
+purge "$HOME_DIR/.copilot"
+purge "$HOME_DIR/.dotnet"
+
+echo
+echo "[4/7] Browser / desktop identity"
+purge "$HOME_DIR/.mozilla"
+purge "$HOME_DIR/.local/share/keyrings"
+purge "$HOME_DIR/.local/share/evolution"
+purge "$HOME_DIR/.local/share/Trash"
+purge "$HOME_DIR/.wget-hsts"
+
+echo
+echo "[5/7] GitHub credentials / config"
 purge "$HOME_DIR/.config/gh"
 purge "$HOME_DIR/.gitconfig"
 purge "$HOME_DIR/.git-credentials"
 
 echo
-echo "[4/5] VS Code Remote-SSH server + state"
+echo "[6/7] VS Code Remote-SSH server + state"
 purge "$HOME_DIR/.vscode-server"
 purge "$HOME_DIR/.vscode-server-insiders"
 purge "$HOME_DIR/.vscode"
 
 echo
-echo "[5/5] Shell history"
+echo "[7/7] Shell history"
 truncate_file "$HOME_DIR/.bash_history"
 truncate_file "$HOME_DIR/.python_history"
 truncate_file "$HOME_DIR/.lesshst"
