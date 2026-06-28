@@ -16,10 +16,14 @@
 #   - VCS artifacts in the repo + live install (.git, .gitignore, git-go.sh,
 #     CLAUDE.md, .github, .gitattributes)
 #   - Claude Code state          ($HOME/.claude, $HOME/.claude.json, caches)
-#   - Developer tool caches/cfg   ($HOME/.cache, $HOME/.config, $HOME/.copilot,
-#                                  $HOME/.dotnet)
-#   - Browser / desktop identity  ($HOME/.mozilla, GNOME keyring, Evolution mail,
-#                                  Trash, $HOME/.wget-hsts)
+#   - Developer tool caches/cfg   ($HOME/.cache, dev-tool dirs under $HOME/.config
+#                                  such as Code and github-copilot, $HOME/.copilot,
+#                                  $HOME/.dotnet - the rest of $HOME/.config, incl.
+#                                  the GNOME desktop settings, is KEPT)
+#   - Browser / desktop identity  (GNOME keyring, Evolution mail, Trash,
+#                                  $HOME/.wget-hsts - Firefox / $HOME/.mozilla is
+#                                  NOT touched; a reminder to clear it by hand
+#                                  prints at the end instead)
 #   - GitHub credentials/config   ($HOME/.config/gh, $HOME/.gitconfig,
 #                                  $HOME/.git-credentials)
 #   - Admin sudo drop-in          (/etc/sudoers.d/izzy - the scoped passwordless
@@ -201,13 +205,22 @@ done
 echo
 echo "[3/8] Developer tool caches / config"
 purge "$HOME_DIR/.cache"
-purge "$HOME_DIR/.config"
+# Do NOT wipe all of $HOME/.config: it holds the GNOME desktop config (dconf
+# settings, monitors.xml, and gnome-initial-setup-done). Removing it throws away
+# every desktop setting and re-triggers the first-login "new user" setup wizard.
+# Strip only the developer-tool config subdirs; the GNOME/desktop config stays.
+# ($HOME/.config/claude and $HOME/.config/gh are removed in [2/8] and [5/8].)
+purge "$HOME_DIR/.config/github-copilot"
+purge "$HOME_DIR/.config/Code"
+purge "$HOME_DIR/.config/Code - OSS"
 purge "$HOME_DIR/.copilot"
 purge "$HOME_DIR/.dotnet"
 
 echo
 echo "[4/8] Browser / desktop identity"
-purge "$HOME_DIR/.mozilla"
+# Firefox ($HOME/.mozilla) is intentionally NOT removed here - automated profile
+# wiping has broken Firefox on the box ("already running / not responding"). A
+# reminder to clear it by hand prints at the end of this script instead.
 purge "$HOME_DIR/.local/share/keyrings"
 purge "$HOME_DIR/.local/share/evolution"
 purge "$HOME_DIR/.local/share/Trash"
@@ -263,5 +276,9 @@ else
     || echo "  WARN could not remove: $SCRIPT_PATH" >&2
 fi
 
+echo
+echo "REMINDER: Firefox data ($HOME_DIR/.mozilla) was left untouched. To strip"
+echo "browser identity (history, logins, bookmarks) from the template, close"
+echo "Firefox first, then remove it by hand:  rm -rf \"$HOME_DIR/.mozilla\""
 echo
 echo "The box is clean. Power off and save it as a GNS3 template."
