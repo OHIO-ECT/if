@@ -117,7 +117,7 @@ def test_dnsmasq_render():
     out = render_dnsmasq(s.load_dhcp(), s.load_dns(), s.load_interfaces())
     assert "dhcp-range=set:lan0,10.0.0.100,10.0.0.200,12h" in out
     assert "dhcp-option=tag:lan0,option:router,10.0.0.254" in out
-    assert "server=132.235.9.75" in out
+    assert "server=8.8.8.8" in out
     assert "address=/ducky.lab/10.0.0.5" in out
     assert "interface=ens4" in out
 

@@ -131,14 +131,28 @@ class GitStore:
         return self.head()
 
     def reset_to_default(self, wipe_history: bool = True) -> str:
-        """Restore the brand-new-router baseline (the 'default' tag)."""
-        self._git("reset", "-q", "--hard", DEFAULT_TAG)
+        """Restore the brand-new-router baseline by re-seeding from the CURRENT
+        shipped defaults (config.CONFIG_DEFAULTS_DIR), so a reset matches a fresh
+        install even when the defaults have changed since this box was first set
+        up. (The 'default' tag captured the original install tree, which goes
+        stale the moment config-defaults is updated.)"""
+        seed = config.CONFIG_DEFAULTS_DIR
+        for item in self.dir.glob("*.csv"):
+            item.unlink()
+        if seed.exists():
+            for item in seed.iterdir():
+                if item.is_file():
+                    shutil.copy2(item, self.dir / item.name)
         if wipe_history:
-            # Re-root history at the default tree so old commits are gone.
+            # Re-root history at the freshly seeded tree so old commits are gone.
             self._git("checkout", "-q", "--orphan", "_reset")
             self._git("add", "-A")
             self._git("commit", "-q", "-m", "Reset to defaults (brand-new router)")
             self._git("branch", "-M", "main")
+            self._git("tag", "-f", DEFAULT_TAG)
+        else:
+            self._git("add", "-A")
+            self._git("commit", "-q", "--allow-empty", "-m", "Reset to defaults (brand-new router)")
             self._git("tag", "-f", DEFAULT_TAG)
         return self.head()
 

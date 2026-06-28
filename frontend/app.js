@@ -153,7 +153,16 @@ function izzyApp() {
       const isDeny = (r) => r.locked && r.interface === "any";
       const inView = (r) =>
         this.activeIface === "all" || r.interface === this.activeIface || isDeny(r);
-      return this.rules.filter((r) => inView(r) && !tucked.has(r.id));
+      const out = this.rules.filter((r) => inView(r) && !tucked.has(r.id));
+      if (this.activeIface !== "all") return out;
+      // On the All tab, group by interface (WAN first, per the tab order), keeping
+      // each interface's rules in their application order; "any" (Default Deny) last.
+      const order = this.ifaceTabs.map((t) => t.name);
+      const rank = (iface) => { const i = order.indexOf(iface); return i === -1 ? order.length : i; };
+      return out
+        .map((r, i) => ({ r, i }))
+        .sort((a, b) => rank(a.r.interface) - rank(b.r.interface) || a.i - b.i)
+        .map((x) => x.r);
     },
     // Return-traffic (established,related) rules are tucked behind a pulldown so they
     // do not clutter the main list. Scoped to the current interface view.
@@ -300,8 +309,13 @@ function izzyApp() {
     },
     async resetDefaults() {
       if (!confirm("Reset the box to the brand-new-router defaults? History will be wiped.")) return;
-      try { await api.reset(); await this.loadAll(); this.toast("Reset to defaults."); }
-      catch (e) { this.toast(this.errText(e), true); }
+      try {
+        await api.reset();
+        // Reset re-seeds interfaces, settings, tabs and more, so reload the whole
+        // UI from a clean slate rather than patching live state.
+        this.toast("Reset to defaults. Reloading...");
+        setTimeout(() => window.location.reload(), 700);
+      } catch (e) { this.toast(this.errText(e), true); }
     },
     exportConfig() { window.location = api.exportUrl(); },
     async importConfig(ev) {

@@ -1,4 +1,4 @@
 type,name,address,enabled,description
-upstream,,132.235.9.75,true,Primary upstream
-upstream,,132.235.200.41,true,Secondary upstream
+upstream,,8.8.8.8,true,Primary upstream
+upstream,,8.8.4.4,true,Secondary upstream
 host,ducky.lab,10.0.0.5,true,Static A record
