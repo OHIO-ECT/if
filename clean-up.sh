@@ -95,13 +95,24 @@ truncate_file() {
   fi
 }
 
-# True if a VS Code Remote-SSH session looks connected: its server runs node (and
-# helper) processes out of ~/.vscode-server. We cannot reliably kill these (closing
-# the link is the user's call), so we only detect and ask them to disconnect.
+# True only while a VS Code window is actually attached. The Remote-SSH *server*
+# keeps running after you close the window (so "is a vscode-server process alive"
+# is NOT a connection test - it stays true after you disconnect). What drops on
+# disconnect is the ESTABLISHED loopback socket of the SSH tunnel feeding the
+# server, so we test for that: a vscode-server process with a 127.0.0.1 ESTAB
+# socket. Needs ss (iproute2, stock on Ubuntu); without it we cannot tell an idle
+# server from a live window, so we assume connected (safer than wiping under one).
 vscode_connected() {
   command -v pgrep >/dev/null 2>&1 || return 1
-  pgrep -f "$HOME_DIR/.vscode-server" >/dev/null 2>&1 && return 0
-  pgrep -f "vscode-server" >/dev/null 2>&1 && return 0
+  local pids p
+  pids=$(pgrep -f "\.vscode-server/" 2>/dev/null)
+  [ -n "$pids" ] || return 1
+  command -v ss >/dev/null 2>&1 || return 0
+  for p in $pids; do
+    if ss -tnp state established 2>/dev/null | grep "pid=$p," | grep -q "127.0.0.1"; then
+      return 0
+    fi
+  done
   return 1
 }
 
@@ -133,7 +144,7 @@ if ! $DRY_RUN && vscode_connected; then
     echo "      not be fully removed - re-run clean-up.sh after disconnecting." >&2
   else
     while vscode_connected; do
-      if ! read -r -p " Disconnect VS Code, then press Enter to re-check (or 'skip' to continue anyway): " ans </dev/tty 2>/dev/tty; then
+      if ! read -r -p " Disconnect VS Code, then press Enter to re-check (or 'skip' to continue): " ans </dev/tty 2>/dev/tty; then
         echo " WARN no terminal to prompt; continuing with VS Code possibly connected." >&2
         break
       fi
