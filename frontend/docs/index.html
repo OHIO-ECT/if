@@ -59,6 +59,7 @@
     <h2>The firewall model</h2>
     <ul>
       <li><strong>Inbound, first-match.</strong> First match wins, top to bottom; CSV row order is evaluation order. Each rule has a <strong>direction</strong>: <code>through</code> (routed, the <code>forward</code> chain) or <code>to firewall</code> (to the box itself, the <code>input</code> chain).</li>
+      <li><strong>Per-rule match.</strong> A rule matches on protocol (<code>tcp</code>, <code>udp</code>, <code>tcp/udp</code> for both at once, or <code>icmp</code>), destination port(s), source/destination address, and connection state.</li>
       <li><strong>LAN open, WAN protected.</strong> The LAN ships with "Allow All" enabled (clients reach the internet through NAT); the WAN ships protected, with only return traffic, ping, and DHCP allowed in. Each is a real, visible row above one shared "Default Deny".</li>
       <li><strong>Default Deny</strong> is one locked row that cannot be deleted, moved, or disabled; only its action toggles between <code>drop</code> and <code>reject</code>.</li>
       <li><strong>IPv6 blocked by default</strong> until enabled in Settings.</li>
@@ -73,6 +74,15 @@
     <code>diff</code>, <code>savepoint</code>, Config Backup (zip export) / Config Restore
     (import), and <code>reset</code> (re-seeds from the shipped defaults, so it matches a
     fresh install) round it out.</p>
+
+    <h2>Networking &amp; naming</h2>
+    <p>The box runs as the hostname <code>izzy-firewall</code> and uses predictable
+    naming turned <em>off</em> (<code>net.ifnames=0</code>), so NICs come up as
+    <code>eth0..ethN</code> in stable positional order (1st = WAN, 2nd = LAN, rest =
+    OPT). Those names are enumeration-order, not MAC-derived, so a GNS3 clone keeps the
+    same names. A boot-time service re-pins each logical interface to the present NIC by
+    position (keeping its addressing) and re-applies, so a renamed or cloned box
+    self-heals on first boot - no manual "Populate from system NICs" needed.</p>
 
     <h2>More</h2>
     <div class="cards">

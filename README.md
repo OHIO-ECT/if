@@ -1,4 +1,10 @@
-# Izzy Firewall (IF)
+<p align="center">
+  <img src="frontend/assets/logo.png" alt="Izzy Firewall logo" width="140" />
+</p>
+
+<h1 align="center">Izzy Firewall (IF)</h1>
+
+<p align="center"><em>A router that can say no.</em></p>
 
 A teaching firewall for university networking labs (Ohio University, McClure School / Emerging Communication Technologies). It runs on a single Ubuntu 24.04 VM in GNS3 and ships as a working edge router: the LAN reaches the internet through NAT, the WAN is protected by a single visible Default Deny, and the student's job is to write the rules that say no.
 
@@ -17,6 +23,8 @@ Then open `http://<box-ip>/` and sign in with `admin` / `admin`.
 `setup.sh` installs and configures everything (nginx, the Python backend, dnsmasq, nftables, NetworkManager, the config tree, services) and is idempotent. It is meant for a disposable GNS3 VM: by default it frees port 53 from systemd-resolved, hands interface management to NetworkManager, and applies a live firewall. Run it with `--install-only` to skip the live/destructive parts.
 
 Wire GNS3 so the **first NIC is the WAN uplink** (DHCP) and the **second NIC is the LAN** (static `10.0.0.254/24`); `setup.sh` maps logical WAN/LAN onto the first two NICs in order.
+
+`setup.sh` disables predictable interface naming (`net.ifnames=0 biosdevname=0`) so the NICs come up as `eth0..ethN` in stable positional order: the names are enumeration-order (not MAC-derived), so a GNS3 clone keeps the same names. This needs one reboot to take effect; `setup.sh` prompts for it, and on the way back up a boot-time service re-pins the interfaces to whatever NICs are present and re-applies, so the box self-heals (see below).
 
 ## How it works
 
@@ -39,6 +47,7 @@ The security boundary: nginx never runs `nft` and never touches the config tree.
 ### The firewall model
 
 - **Inbound, first-match.** First match wins, top to bottom; CSV row order is evaluation order. Each rule has a **direction**: `through` (routed traffic, the `forward` chain) or `to firewall` (traffic to the box itself, the `input` chain).
+- **Per-rule match.** A rule matches on protocol (`tcp`, `udp`, `tcp/udp` for both at once, or `icmp`), destination port(s) (single, list, or range), source/destination address, and connection state, plus the interface and direction above.
 - **LAN open, WAN protected.** The LAN ships with its "Allow All" enabled (clients reach the internet through NAT); the WAN ships with its "Allow All" paused and only return traffic (`established,related`), ping, and DHCP allowed in. Each is a real, visible row. You say no by pausing an Allow All (global no for that interface) or inserting deny rows above it (targeted no).
 - **Default Deny** is one locked row (`interface=any`, `family=any`). It cannot be deleted, moved, or disabled; only its action toggles between `drop` and `reject` (the hang vs refused lesson). The UI paints it at the bottom of every interface view.
 - **Statefulness is visible.** The WAN ships with an explicit `established,related` rule so its replies work while it is otherwise closed. The LAN ships fully open, so the statefulness lesson still arrives when a student locks the LAN down, breaks their own return traffic, and rediscovers `state=established,related`.
@@ -61,10 +70,10 @@ if/
     renderers/             nft.py, dnsmasq.py, networkmanager.py (pure: tree in, text out)
     apply.py               validate -> render -> nft -c -> apply -> commit-confirm timer
     api/v1/                rules, interfaces, dhcp, dns, routes, nat, settings, system, config, auth
-    cli.py                 izzy-ctl init / apply (used by setup.sh)
+    cli.py                 izzy-ctl init / apply / detect-interfaces / remap-interfaces (used by setup.sh + izzy-detect)
   frontend/                static ENE-styled UI (vanilla JS + vendored Alpine, no build)
   config-defaults/         the shipped default CSV tree (what a fresh install and Reset to Defaults both seed from)
-  deploy/                  nginx site, systemd unit, tmpfiles, sysctl, netplan (NM renderer flip)
+  deploy/                  nginx site, systemd units (backend + boot-time izzy-detect), tmpfiles, sysctl, netplan (NM renderer flip), grub.d (net.ifnames)
 ```
 
 ## API
@@ -107,6 +116,9 @@ The first test asserts the default tree compiles to the exact expected nft rules
 - systemd-resolved stub listener is turned off (`DNSStubListener=no`) so dnsmasq can own port 53.
 - systemd-networkd is handed off to NetworkManager via a netplan renderer flip (skip with `--keep-networkd`).
 - `net.ipv4.ip_forward=1` and IPv6 forwarding are persisted via sysctl.
+- Predictable NIC naming is disabled (`net.ifnames=0 biosdevname=0`, a `grub.d` drop-in) so interfaces are `eth0..ethN` in stable positional order. This needs a reboot to take effect; a full `setup.sh` prompts for it (`--no-reboot` to skip).
+- The hostname is set to `izzy-firewall` (and added to `/etc/hosts`).
+- A boot-time oneshot, `izzy-detect`, runs `izzy-ctl remap-interfaces` then `apply` before the backend starts: it re-pins each logical interface to the present NIC **by position** while keeping its addressing, then re-applies. So after the `net.ifnames` rename, or on a GNS3 clone with a different NIC set, the box self-heals without anyone clicking "Populate from system NICs".
 - The backend unit starts `Before=nginx`, so a 502 cleanly means "backend died", not a firewall problem.
 - The per-boot session secret is generated in `/run/izzy`, so cloned VMs get distinct secrets and a reboot invalidates old cookies.
 
