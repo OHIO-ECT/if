@@ -216,6 +216,8 @@ body {
 table.rules { width: auto; border-collapse: collapse; font-size: 13px; }
 table.rules th { text-align: left; color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; padding: 6px 5px; border-bottom: 1px solid var(--border); }
 table.rules td { padding: 7px 5px; border-bottom: 1px solid #efeee9; vertical-align: middle; }
+/* Roomier columns for the dense, read-heavy tables (Rules list, Effective routes). */
+table.rules.spread th, table.rules.spread td { padding-left: 14px; padding-right: 14px; }
 table.rules tr.locked td { background: #f4f2ec; }
 table.rules tr.disabled td { opacity: .5; }
 /* The order buttons work on disabled rules, so don't grey them out. */

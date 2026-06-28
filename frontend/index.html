@@ -131,7 +131,7 @@
                 <span x-text="showReturnRules ? '▾' : '▸'"></span>
                 Return-traffic rules (<span x-text="tuckedRules.length"></span>)
               </button>
-              <table class="rules" x-show="showReturnRules" x-cloak style="margin-top:8px">
+              <table class="rules spread" x-show="showReturnRules" x-cloak style="margin-top:8px">
                 <tbody>
                   <template x-for="r in tuckedRules" :key="r.id">
                     <tr :class="{disabled: !r.enabled}">
@@ -150,7 +150,7 @@
               <p class="section-sub" x-show="showReturnRules" x-cloak style="margin:6px 0 0;font-size:11px">Hidden from the main list because they are required plumbing (replies to connections the inside started). Removing one asks for confirmation.</p>
             </div>
 
-            <table class="rules">
+            <table class="rules spread">
               <thead>
                 <tr>
                   <th style="width:60px">Order</th>
@@ -330,7 +330,7 @@
                           <template x-for="p in prefixes" :key="p"><option :value="p" x-text="'/'+p"></option></template>
                         </select>
                       </td>
-                      <td><input x-model="m.description" size="14" /></td>
+                      <td><input x-model="m.description" size="28" /></td>
                       <td><button class="btn sm danger" @click="removeRow('natmasq',idx)">✕</button></td>
                     </tr>
                   </template>
@@ -349,7 +349,7 @@
           <h3 style="margin:0 0 4px">Port forwarding / redirection</h3>
           <p class="section-sub">Forward an external port to an internal host:port. A port forward also permits the forwarded traffic through the firewall.</p>
           <table class="rules">
-            <thead><tr><th>Enabled</th><th>Interface</th><th>Proto</th><th>Ext port</th><th>Internal host</th><th>Int port</th><th>Source</th><th>Desc</th><th></th></tr></thead>
+            <thead><tr><th>Enabled</th><th>Interface</th><th>Proto</th><th>Ext port</th><th>Internal host</th><th>Int port</th><th>Source</th><th>Description</th><th></th></tr></thead>
             <tbody>
               <template x-for="(p,idx) in portforwards" :key="idx">
                 <tr>
@@ -362,9 +362,9 @@
                   <td><select x-model="p.protocol"><option value="tcp">tcp</option><option value="udp">udp</option></select></td>
                   <td><input x-model="p.external_port" size="5" class="mono" /></td>
                   <td><input x-model="p.internal_ip" size="16" class="mono" placeholder="10.0.0.5" /></td>
-                  <td><input x-model="p.internal_port" size="5" class="mono" placeholder="(same)" /></td>
+                  <td><input x-model="p.internal_port" size="7" class="mono" placeholder="same" title="Internal port on the target host. Leave blank to use the same port as the external port." /></td>
                   <td><input x-model="p.source" size="18" class="mono" placeholder="any" title="Optional source network (CIDR), e.g. 203.0.113.0/24. Blank = any source." /></td>
-                  <td><input x-model="p.description" size="12" /></td>
+                  <td><input x-model="p.description" size="24" /></td>
                   <td><button class="btn sm danger" @click="removeRow('portforwards',idx)">✕</button></td>
                 </tr>
               </template>
@@ -446,7 +446,7 @@
               <strong>Effective routes (live)</strong>
               <button class="btn sm" @click="loadEffectiveRoutes()">↻ Refresh</button>
             </div>
-            <table class="rules">
+            <table class="rules spread">
               <thead><tr><th>Kind</th><th>Destination</th><th>Gateway</th><th>Interface</th><th>Source</th><th>Proto</th><th>Metric</th></tr></thead>
               <tbody>
                 <template x-for="(r,idx) in effectiveRoutes" :key="idx">
@@ -472,7 +472,7 @@
           <h3 style="margin:0 0 4px">Static routes</h3>
           <p class="section-sub">Extra routes you add, rendered into NetworkManager.</p>
           <table class="rules">
-            <thead><tr><th>Enabled</th><th>Destination</th><th>Gateway</th><th>Interface</th><th>Desc</th><th></th></tr></thead>
+            <thead><tr><th>Enabled</th><th>Destination</th><th>Gateway</th><th>Interface</th><th>Description</th><th></th></tr></thead>
             <tbody>
               <template x-for="(r,idx) in routes" :key="idx">
                 <tr>
@@ -485,7 +485,7 @@
                       <template x-for="i in interfaces" :key="i.name"><option :value="i.name" x-text="i.name"></option></template>
                     </select>
                   </td>
-                  <td><input x-model="r.description" size="14" /></td>
+                  <td><input x-model="r.description" size="28" /></td>
                   <td><button class="btn sm danger" @click="removeRow('routes',idx)">✕</button></td>
                 </tr>
               </template>
