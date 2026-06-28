@@ -219,7 +219,9 @@ table.rules tr.disabled td { opacity: .5; }
 /* The order buttons work on disabled rules, so don't grey them out. */
 table.rules tr.disabled td.rule-order { opacity: 1; }
 /* A disabled input (e.g. IPv4/Gateway while the DHCP client is on) reads as grayed out. */
-table.rules input:disabled { opacity: .45; cursor: not-allowed; }
+table.rules input:disabled, table.rules select:disabled { opacity: .45; cursor: not-allowed; }
+/* Compact prefix-length (/NN) pull-down that sits next to its address box. */
+select.mask { width: 62px; margin-left: 4px; }
 .mono { font-family: var(--mono); }
 .counter { font-family: var(--mono); font-size: 12px; color: var(--green-dark); background: var(--green-soft); border-radius: 6px; padding: 2px 7px; white-space: nowrap; }
 .verdict { font-weight: 700; font-size: 12px; border-radius: 6px; padding: 2px 8px; }

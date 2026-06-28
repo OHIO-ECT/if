@@ -267,7 +267,7 @@
           <h2 class="section-title">Interfaces</h2>
           <p class="section-sub">Logical name → kernel device. Everything else references the logical name.</p>
           <table class="rules">
-            <thead><tr><th>Enabled</th><th>Name</th><th>Device</th><th title="Turn the DHCP client on or off for this interface. On = the interface gets its IPv4 address automatically from an upstream DHCP server, and IPv4 and Gateway are grayed out. Off = enter a static address and gateway.">DHCP</th><th title="Static IPv4 address for this interface, in CIDR notation, e.g. 10.0.0.254/24 (host address plus prefix length). To make the interface a DHCP client instead, turn on the DHCP toggle to the left (or type the word dhcp here). Use a static CIDR on LAN and internal interfaces.">IPv4 (CIDR or dhcp)</th><th>Gateway</th><th>Description</th><th></th></tr></thead>
+            <thead><tr><th>Enabled</th><th>Name</th><th>Device</th><th title="Turn the DHCP client on or off for this interface. On = the interface gets its IPv4 address automatically from an upstream DHCP server, and IPv4 and Gateway are grayed out. Off = enter a static address and gateway.">DHCP</th><th title="Static IPv4 host address for this interface (no mask), e.g. 10.0.0.254, with the prefix length chosen in the pull-down. To make the interface a DHCP client instead, turn on the DHCP toggle to the left.">IPv4</th><th>Gateway</th><th>Description</th><th></th></tr></thead>
             <tbody>
               <template x-for="(i,idx) in interfaces" :key="idx">
                 <tr>
@@ -284,9 +284,14 @@
                     </select>
                   </td>
                   <td><button class="pill" :class="isDhcp(i)?'on':'off'" @click="toggleDhcp(i)" x-text="isDhcp(i)?'on':'off'"></button></td>
-                  <td><input x-model="i.ipv4_address" size="14" class="mono" :disabled="isDhcp(i)" placeholder="10.0.0.254/24" title="Static IPv4 address in CIDR notation, e.g. 10.0.0.254/24. For DHCP, turn on the DHCP toggle (or type dhcp)." /></td>
-                  <td><input x-model="i.ipv4_gateway" size="12" class="mono" :disabled="isDhcp(i)" /></td>
-                  <td><input x-model="i.description" /></td>
+                  <td>
+                    <input :value="cidrIp(i,'ipv4_address')" @input="setCidrIp(i,'ipv4_address',$event.target.value)" size="13" class="mono" :disabled="isDhcp(i)" placeholder="10.0.0.254" title="Static IPv4 host address (no mask), e.g. 10.0.0.254. Pick the prefix length in the dropdown. For DHCP, turn on the DHCP toggle." />
+                    <select class="mask" :value="cidrPrefix(i,'ipv4_address')" @change="setCidrPrefix(i,'ipv4_address',$event.target.value)" :disabled="isDhcp(i)">
+                      <template x-for="p in prefixes" :key="p"><option :value="p" x-text="'/'+p"></option></template>
+                    </select>
+                  </td>
+                  <td><input x-model="i.ipv4_gateway" size="14" class="mono" :disabled="isDhcp(i)" placeholder="10.0.0.1" /></td>
+                  <td><input x-model="i.description" size="10" /></td>
                   <td><button class="btn sm danger" @click="removeRow('interfaces',idx)">✕</button></td>
                 </tr>
               </template>
@@ -314,12 +319,17 @@
               <strong style="font-size:13px">Networks to NAT</strong>
               <p class="section-sub" style="margin:2px 0 8px">Only these source networks are masqueraded. Empty = nothing is NATed.</p>
               <table class="rules">
-                <thead><tr><th>Enabled</th><th>Network (CIDR)</th><th>Description</th><th></th></tr></thead>
+                <thead><tr><th>Enabled</th><th>Network</th><th>Description</th><th></th></tr></thead>
                 <tbody>
                   <template x-for="(m,idx) in natmasq" :key="idx">
                     <tr>
                       <td><button class="pill" :class="m.enabled?'on':'off'" @click="m.enabled=!m.enabled" x-text="m.enabled?'on':'off'"></button></td>
-                      <td><input x-model="m.network" size="16" class="mono" placeholder="10.0.0.0/24" /></td>
+                      <td>
+                        <input :value="cidrIp(m,'network')" @input="setCidrIp(m,'network',$event.target.value)" size="13" class="mono" placeholder="10.0.0.0" />
+                        <select class="mask" :value="cidrPrefix(m,'network')" @change="setCidrPrefix(m,'network',$event.target.value)">
+                          <template x-for="p in prefixes" :key="p"><option :value="p" x-text="'/'+p"></option></template>
+                        </select>
+                      </td>
                       <td><input x-model="m.description" size="14" /></td>
                       <td><button class="btn sm danger" @click="removeRow('natmasq',idx)">✕</button></td>
                     </tr>
@@ -469,7 +479,12 @@
                   <td><button class="pill" :class="r.enabled?'on':'off'" @click="r.enabled=!r.enabled" x-text="r.enabled?'on':'off'"></button></td>
                   <td><input x-model="r.destination" size="16" class="mono" /></td>
                   <td><input x-model="r.gateway" size="14" class="mono" /></td>
-                  <td><input x-model="r.interface" size="6" /></td>
+                  <td>
+                    <select x-model="r.interface">
+                      <option value="">(any)</option>
+                      <template x-for="i in interfaces" :key="i.name"><option :value="i.name" x-text="i.name"></option></template>
+                    </select>
+                  </td>
                   <td><input x-model="r.description" size="14" /></td>
                   <td><button class="btn sm danger" @click="removeRow('routes',idx)">✕</button></td>
                 </tr>

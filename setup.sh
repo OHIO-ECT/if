@@ -239,8 +239,9 @@ fi
 
 if [ "$INSTALL_ONLY" -eq 0 ]; then
   # First two non-virtual NICs in sorted order become WAN, LAN (same convention
-  # as detect-interfaces). Computed live so the listed names are always real
-  # (predictable names like ens4 vary with the VM's hardware/PCI layout).
+  # as detect-interfaces). Computed live so the listed names are always real:
+  # before the net.ifnames=0 reboot they are still ens*, after it they are eth0..
+  # (izzy-detect re-pins the config to whatever names the box actually has).
   IZ_NICS=()
   for d in $(ls /sys/class/net 2>/dev/null | sort); do
     case "$d" in lo|docker*|veth*|br-*|virbr*|tun*|tap*|vnet*) continue;; esac

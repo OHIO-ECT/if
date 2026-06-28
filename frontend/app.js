@@ -37,6 +37,8 @@ function izzyApp() {
     natmasq: [],
     routes: [],
     devices: [],
+    // Prefix lengths for the mask pull-downs, /32 first down to /1.
+    prefixes: Array.from({ length: 32 }, (_, k) => 32 - k),
 
     showModal: false,
     showAbout: false,
@@ -390,10 +392,40 @@ function izzyApp() {
     // DHCP client toggle for an interface: stored as ipv4_address === 'dhcp'.
     isDhcp(i) { return (i.ipv4_address || '').trim().toLowerCase() === 'dhcp'; },
     toggleDhcp(i) { i.ipv4_address = this.isDhcp(i) ? '' : 'dhcp'; },
+
+    // Split/combine a CIDR (e.g. "10.0.0.0/24") across an address text box and a
+    // prefix-length pull-down. Shared by Interfaces (ipv4_address) and NAT (network).
+    // The combined "ip/prefix" string stays the source of truth; a chosen prefix is
+    // remembered on a transient _pfx so picking the mask before typing the address
+    // is not lost (saveResource strips underscore keys before the PUT). 'dhcp' /
+    // empty read back as no address, and the field stays empty (never a bare "/32")
+    // until an address is actually typed.
+    cidrIp(obj, field) {
+      const v = (obj[field] || '').trim();
+      if (!v || v.toLowerCase() === 'dhcp') return '';
+      return v.split('/')[0];
+    },
+    cidrPrefix(obj, field) {
+      const p = (obj[field] || '').trim().split('/');
+      if (p.length > 1 && p[1]) return p[1];
+      return obj._pfx || '32';
+    },
+    setCidrIp(obj, field, ip) {
+      ip = (ip || '').trim();
+      obj[field] = ip ? ip + '/' + this.cidrPrefix(obj, field) : '';
+    },
+    setCidrPrefix(obj, field, prefix) {
+      obj._pfx = prefix;
+      const ip = this.cidrIp(obj, field);
+      if (ip) obj[field] = ip + '/' + prefix;
+    },
     async saveResource(kind) {
       const put = { interfaces: api.putInterfaces, dhcp: api.putDhcp, dns: api.putDns, routes: api.putRoutes, portforwards: api.putPortforwards, natmasq: api.putNatmasq }[kind];
       try {
-        this[kind] = await put(this[kind]);
+        // Drop transient UI-only keys (e.g. _pfx) - the models are extra="forbid".
+        const payload = this[kind].map((row) =>
+          Object.fromEntries(Object.entries(row).filter(([k]) => !k.startsWith("_"))));
+        this[kind] = await put(payload);
         await this.refreshStatus();
         // Tell the truth: only claim it's staged when the save actually changed
         // the committed config. Otherwise the "saved (staged)" toast contradicts a
