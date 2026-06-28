@@ -3,6 +3,14 @@
 # clean-up.sh - Strip developer, Claude, and GitHub/VCS artifacts off the box so
 # it can be saved as a clean GNS3 template (P8 in TODO.md).
 #
+# GOAL: leave a SELF-CONTAINED, RUNNABLE box - one that boots and runs IF on its
+# own, with no re-clone and no network needed. So it deliberately KEEPS setup.sh
+# and the installed app at /opt/izzy/app (only their VCS artifacts are stripped):
+# the appliance keeps running from /opt/izzy/app, and setup.sh can still rebuild /
+# reconfigure the box in place. It does NOT keep .git, so the retained setup.sh is
+# frozen (untracked) at its state when this script runs - that is intentional for a
+# template you clone in GNS3 rather than re-pull from GitHub.
+#
 # This is DESTRUCTIVE and intended to be run ONCE on a throwaway template box,
 # never on a development machine. It removes:
 #   - VCS artifacts in the repo + live install (.git, .gitignore, git-go.sh,
@@ -25,8 +33,9 @@
 #                                  not VS Code's integrated terminal)
 #   - Shell history               ($HOME/.bash_history and friends)
 #
-# It does NOT touch the izzy config tree, the running services, README.md,
-# TODO.md, or $HOME/.ssh.
+# It does NOT touch the izzy config tree, the running services, the installed app
+# at /opt/izzy/app, setup.sh, README.md, TODO.md, or $HOME/.ssh - so the box stays
+# runnable after cleanup.
 #
 # Usage:
 #   ./clean-up.sh              prompt, then clean

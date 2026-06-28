@@ -503,15 +503,6 @@
           <p class="section-sub">Global toggles and lifecycle actions.</p>
           <div class="zone" style="border-radius:10px">
             <div class="kv">
-              <span><strong>IPv6 mode</strong><br><small style="color:var(--muted)">When off, IPv6 is blocked by the Default Deny and IPv6 rules are rejected.</small></span>
-              <button class="pill" :class="settings.ipv6_enabled?'on':'off'" @click="setIpv6(!settings.ipv6_enabled)" x-text="settings.ipv6_enabled?'enabled':'disabled'"></button>
-              <span><strong>Commit-confirm timeout</strong><br><small style="color:var(--muted)">Seconds before an unconfirmed apply auto-reverts.</small></span>
-              <span class="row"><input type="number" min="5" x-model="settings.commit_confirm_timeout" style="width:90px" /><button class="btn sm" @click="saveTimeout()">Save</button></span>
-            </div>
-          </div>
-
-          <div class="zone" style="border-radius:10px;margin-top:12px">
-            <div class="kv">
               <span><strong>SSH server</strong><br><small style="color:var(--muted)">Enable or disable the SSH (sshd) service on this box. Off by default. Apply to take effect.</small></span>
               <button class="pill" :class="settings.ssh_enabled?'on':'off'" @click="setSsh(!settings.ssh_enabled)" x-text="settings.ssh_enabled?'enabled':'disabled'"></button>
             </div>
@@ -527,6 +518,15 @@
                   </label>
                 </template>
               </div>
+            </div>
+          </div>
+
+          <div class="zone" style="border-radius:10px;margin-top:12px">
+            <div class="kv">
+              <span><strong>IPv6 mode</strong><br><small style="color:var(--muted)">When off, IPv6 is blocked by the Default Deny and IPv6 rules are rejected.</small></span>
+              <button class="pill" :class="settings.ipv6_enabled?'on':'off'" @click="setIpv6(!settings.ipv6_enabled)" x-text="settings.ipv6_enabled?'enabled':'disabled'"></button>
+              <span><strong>Commit-confirm timeout</strong><br><small style="color:var(--muted)">Seconds before an unconfirmed apply auto-reverts.</small></span>
+              <span class="row"><input type="number" min="5" x-model="settings.commit_confirm_timeout" style="width:90px" /><button class="btn sm" @click="saveTimeout()">Save</button></span>
             </div>
           </div>
         </div>
