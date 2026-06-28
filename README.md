@@ -54,6 +54,7 @@ The security boundary: nginx never runs `nft` and never touches the config tree.
 - **IPv6 blocked by default.** With `ipv6_enabled=false`, IPv6 falls through to the `family=any` Default Deny. The daemon (not just the UI) rejects `family=ipv6` rules while IPv6 mode is off.
 - **Anti-lockout.** The on-box localhost UI is always allowed (`iif "lo"`), so you cannot fully lock yourself out, and the LAN ships with a locked "Management" rule so the LAN can always reach the box. `to firewall` rules govern management access per interface.
 - **NAT.** A source-network list masquerades out the WAN (the LAN by default), so LAN/OPT clients reach the uplink; destination NAT (port forwarding / redirection) exposes an internal service. Both live on the NAT page.
+- **SSH access.** The SSH server (`sshd`) is **off by default** (a firewall appliance should not expose SSH unless you mean to) and is toggled in **Settings**. You also pick which interfaces it listens on: leave all unchecked to listen everywhere, or restrict it (e.g. LAN only) and the box binds `sshd` to those interfaces' addresses via `ListenAddress`. Enabling SSH still needs a `to firewall` rule allowing `tcp/22` on those interfaces - the toggle manages the service, not the firewall. The setting applies on the next `apply` (and on every boot), so turning SSH off and applying stops `sshd` and will drop an existing SSH session.
 
 ### Lifecycle (VyOS-style verbs over git)
 
@@ -67,7 +68,7 @@ if/
   backend/izzy/            FastAPI daemon
     models/                Pydantic schemas + cross-file validators (teaching errors)
     store/                 atomic CSV store + git store
-    renderers/             nft.py, dnsmasq.py, networkmanager.py (pure: tree in, text out)
+    renderers/             nft.py, dnsmasq.py, networkmanager.py, sshd.py (pure: tree in, text out)
     apply.py               validate -> render -> nft -c -> apply -> commit-confirm timer
     api/v1/                rules, interfaces, dhcp, dns, routes, nat, settings, system, config, auth
     cli.py                 izzy-ctl init / apply / detect-interfaces / remap-interfaces (used by setup.sh + izzy-detect)

@@ -90,3 +90,27 @@ Implemented 2026-06-26:
 Per the durability rule, a live box needs `sudo ./setup.sh` (full run, not just
 `--update`) to pick up the package install and the renderer flip, because `--update`
 makes no network changes. See the "durable in setup.sh AND live" rule above.
+
+### SSH server toggle
+
+Implemented 2026-06-28:
+- Two settings (mirroring `nat_enabled`/`ipv6_enabled` across schemas.py, settings.csv,
+  the settings API, and system status): `ssh_enabled` (bool, default false - a firewall
+  appliance should not expose SSH unless deliberately turned on) and `ssh_listen` (CSV of
+  interface NAMES; empty = listen on all interfaces).
+- `renderers/sshd.py` (`render_sshd`) compiles those into an sshd drop-in
+  (`/etc/ssh/sshd_config.d/00-izzy.conf`, `IZZY_SSHD_DROPIN`): empty `ssh_listen` emits no
+  ListenAddress (sshd default), otherwise one `ListenAddress` per selected interface IP -
+  the static host IP from interfaces.csv, else the live DHCP address. Selected-but-none-
+  resolvable falls back to loopback (never silently listen-all).
+- `apply.py` `_apply_ssh` (called from `apply_change` and `reapply_from_tree`, so it runs on
+  every Apply and every boot) writes the drop-in only when `IZZY_APPLY` is on (a render
+  artifact always goes to RENDER_DIR), then `systemctl enable/disable --now ssh` to match
+  `ssh_enabled` and `reload ssh` to pick up ListenAddress. Service calls are best-effort
+  (check=False) so a box without openssh-server does not fail the apply.
+- UI: Settings page (reached from Main Menu -> Settings) has the SSH on/off pill plus an
+  interface checkbox list. `setup.sh` installs `openssh-server`.
+- Note: enabling SSH still needs a Rules entry allowing tcp/22 to-firewall on those
+  interfaces; the toggle manages sshd only, not the firewall. Since the default is OFF,
+  the next Apply/boot stops sshd - which drops a VS Code Remote / SSH session unless SSH is
+  enabled in the UI first.

@@ -14,7 +14,15 @@
 #                                  Trash, $HOME/.wget-hsts)
 #   - GitHub credentials/config   ($HOME/.config/gh, $HOME/.gitconfig,
 #                                  $HOME/.git-credentials)
+#   - Admin sudo drop-in          (/etc/sudoers.d/izzy - the scoped passwordless
+#                                  live-push grant; names the admin user, so it is
+#                                  stripped from the template. setup.sh reinstalls
+#                                  it on the next run.)
 #   - VS Code Remote-SSH server   ($HOME/.vscode-server*, $HOME/.vscode)
+#                                  (if these cannot be removed because VS Code is
+#                                  still connected, it prompts to close VS Code
+#                                  and retry; run from a plain SSH/console shell,
+#                                  not VS Code's integrated terminal)
 #   - Shell history               ($HOME/.bash_history and friends)
 #
 # It does NOT touch the izzy config tree, the running services, README.md,
@@ -87,6 +95,16 @@ truncate_file() {
   fi
 }
 
+# True if a VS Code Remote-SSH session looks connected: its server runs node (and
+# helper) processes out of ~/.vscode-server. We cannot reliably kill these (closing
+# the link is the user's call), so we only detect and ask them to disconnect.
+vscode_connected() {
+  command -v pgrep >/dev/null 2>&1 || return 1
+  pgrep -f "$HOME_DIR/.vscode-server" >/dev/null 2>&1 && return 0
+  pgrep -f "vscode-server" >/dev/null 2>&1 && return 0
+  return 1
+}
+
 echo "=================================================================="
 echo " IF GNS3 template clean-up"
 echo "=================================================================="
@@ -99,6 +117,33 @@ echo " and Git/VCS artifacts from this machine. Run it only on a box you"
 echo " are about to template - NOT on a development machine."
 echo
 
+# First test: a live VS Code Remote-SSH session holds ~/.vscode-server open and
+# keeps recreating files, which breaks a clean wipe. Ask the user to disconnect
+# manually BEFORE anything is deleted, and re-check until they have (or override).
+if ! $DRY_RUN && vscode_connected; then
+  echo " VS Code Remote-SSH appears to be CONNECTED to this box."
+  echo " It holds ~/.vscode-server open and will recreate files mid-wipe, leaving"
+  echo " the box dirty. Disconnect it MANUALLY first: close the VS Code window or"
+  echo " run 'Remote-SSH: Close Remote Connection', then continue here."
+  echo " Tip: run clean-up.sh from a plain SSH or console session, NOT VS Code's"
+  echo " integrated terminal, so closing VS Code does not kill this script."
+  echo
+  if $ASSUME_YES; then
+    echo " WARN --yes set; continuing with VS Code still connected. Its files may"
+    echo "      not be fully removed - re-run clean-up.sh after disconnecting." >&2
+  else
+    while vscode_connected; do
+      if ! read -r -p " Disconnect VS Code, then press Enter to re-check (or 'skip' to continue anyway): " ans </dev/tty 2>/dev/tty; then
+        echo " WARN no terminal to prompt; continuing with VS Code possibly connected." >&2
+        break
+      fi
+      [ "$ans" = "skip" ] && { echo " Continuing with VS Code still connected." >&2; break; }
+    done
+    vscode_connected || echo " VS Code disconnected. Proceeding."
+    echo
+  fi
+fi
+
 if ! $DRY_RUN && ! $ASSUME_YES; then
   read -r -p " Type 'yes' to proceed: " reply
   if [ "$reply" != "yes" ]; then
@@ -108,7 +153,7 @@ if ! $DRY_RUN && ! $ASSUME_YES; then
 fi
 
 echo
-echo "[1/7] VCS / repo artifacts"
+echo "[1/8] VCS / repo artifacts"
 for loc in "${REPO_DIRS[@]}"; do
   [ -d "$loc" ] || continue
   purge "$loc/.git"
@@ -120,7 +165,7 @@ for loc in "${REPO_DIRS[@]}"; do
 done
 
 echo
-echo "[2/7] Claude Code state"
+echo "[2/8] Claude Code state"
 purge "$HOME_DIR/.claude"
 for f in "$HOME_DIR"/.claude.json "$HOME_DIR"/.claude.json.backup "$HOME_DIR"/.claude.json.*; do
   purge "$f"
@@ -131,14 +176,14 @@ for d in "$HOME_DIR"/.cache/claude*; do
 done
 
 echo
-echo "[3/7] Developer tool caches / config"
+echo "[3/8] Developer tool caches / config"
 purge "$HOME_DIR/.cache"
 purge "$HOME_DIR/.config"
 purge "$HOME_DIR/.copilot"
 purge "$HOME_DIR/.dotnet"
 
 echo
-echo "[4/7] Browser / desktop identity"
+echo "[4/8] Browser / desktop identity"
 purge "$HOME_DIR/.mozilla"
 purge "$HOME_DIR/.local/share/keyrings"
 purge "$HOME_DIR/.local/share/evolution"
@@ -146,19 +191,34 @@ purge "$HOME_DIR/.local/share/Trash"
 purge "$HOME_DIR/.wget-hsts"
 
 echo
-echo "[5/7] GitHub credentials / config"
+echo "[5/8] GitHub credentials / config"
 purge "$HOME_DIR/.config/gh"
 purge "$HOME_DIR/.gitconfig"
 purge "$HOME_DIR/.git-credentials"
 
 echo
-echo "[6/7] VS Code Remote-SSH server + state"
+echo "[6/8] Admin passwordless-sudo drop-in"
+# The scoped NOPASSWD live-push grant names the admin user (filled in at install
+# time), so it must not travel into a template. purge() falls back to sudo, which
+# the admin still has interactively. setup.sh reinstalls it on the next run.
+purge "/etc/sudoers.d/izzy"
+
+echo
+echo "[7/8] VS Code Remote-SSH server + state"
 purge "$HOME_DIR/.vscode-server"
 purge "$HOME_DIR/.vscode-server-insiders"
 purge "$HOME_DIR/.vscode"
 
+# Disconnection was requested up front, so this should be clean. If VS Code came
+# back (or was overridden with 'skip'/--yes) it will have recreated files and/or
+# still be running; warn so the operator knows the box is not template-clean.
+if ! $DRY_RUN && vscode_connected; then
+  echo "  WARN VS Code Remote-SSH is still connected; its files may have been recreated." >&2
+  echo "       Disconnect it and re-run clean-up.sh before saving the template." >&2
+fi
+
 echo
-echo "[7/7] Shell history"
+echo "[8/8] Shell history"
 truncate_file "$HOME_DIR/.bash_history"
 truncate_file "$HOME_DIR/.python_history"
 truncate_file "$HOME_DIR/.lesshst"

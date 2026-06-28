@@ -509,6 +509,26 @@
               <span class="row"><input type="number" min="5" x-model="settings.commit_confirm_timeout" style="width:90px" /><button class="btn sm" @click="saveTimeout()">Save</button></span>
             </div>
           </div>
+
+          <div class="zone" style="border-radius:10px;margin-top:12px">
+            <div class="kv">
+              <span><strong>SSH server</strong><br><small style="color:var(--muted)">Enable or disable the SSH (sshd) service on this box. Off by default. Apply to take effect.</small></span>
+              <button class="pill" :class="settings.ssh_enabled?'on':'off'" @click="setSsh(!settings.ssh_enabled)" x-text="settings.ssh_enabled?'enabled':'disabled'"></button>
+            </div>
+            <div style="margin-top:14px" :style="settings.ssh_enabled ? '' : 'opacity:.5'">
+              <strong>Listen on interfaces</strong>
+              <p class="section-sub" style="margin:4px 0 8px">Bind SSH to specific interfaces. Leave all unchecked to listen on every interface. Restricting to LAN/OPT keeps SSH off the WAN. Remember to allow tcp/22 to-firewall on those interfaces in Rules.</p>
+              <div class="row" style="flex-wrap:wrap;gap:14px">
+                <template x-for="i in interfaces" :key="i.name">
+                  <label class="row" style="gap:6px;cursor:pointer">
+                    <input type="checkbox" :checked="sshListensOn(i.name)" @change="toggleSshListen(i.name)" :disabled="!settings.ssh_enabled" />
+                    <span x-text="i.name"></span>
+                    <small style="color:var(--muted)" x-text="i.device ? ('(' + i.device + ')') : ''"></small>
+                  </label>
+                </template>
+              </div>
+            </div>
+          </div>
         </div>
 
       </main>

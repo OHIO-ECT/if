@@ -2,7 +2,7 @@
 
 from izzy import config
 from izzy.models import DhcpScope, Interface, NatMasq, PortForward, Rule, Settings
-from izzy.renderers import render_dnsmasq, render_networkmanager, render_nft
+from izzy.renderers import render_dnsmasq, render_networkmanager, render_nft, render_sshd
 from izzy.store import CsvStore
 
 
@@ -129,6 +129,36 @@ def test_dnsmasq_multi_dns():
     assert scope.dns == "8.8.8.8,8.8.4.4"  # whitespace normalized
     out = render_dnsmasq([scope], [], ifaces)
     assert "option:dns-server,8.8.8.8,8.8.4.4" in out
+
+
+def test_sshd_listen_all_when_unset():
+    ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24")]
+    out = render_sshd(Settings(ssh_listen=""), ifaces)
+    assert not any(line.startswith("ListenAddress ") for line in out.splitlines())
+    assert "listening on all interfaces" in out
+
+
+def test_sshd_listen_static_interface():
+    ifaces = [
+        Interface(name="WAN", device="eth0", ipv4_address="dhcp"),
+        Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24"),
+    ]
+    out = render_sshd(Settings(ssh_listen="LAN"), ifaces)
+    assert "ListenAddress 10.0.0.254" in out
+    assert "ListenAddress 127.0.0.1" not in out
+
+
+def test_sshd_listen_dhcp_uses_live_ip():
+    ifaces = [Interface(name="WAN", device="eth0", ipv4_address="dhcp")]
+    out = render_sshd(Settings(ssh_listen="WAN"), ifaces, {"eth0": "203.0.113.7"})
+    assert "ListenAddress 203.0.113.7" in out
+
+
+def test_sshd_selected_but_unresolvable_binds_loopback():
+    # DHCP interface selected but no live address yet -> loopback, never listen-all.
+    ifaces = [Interface(name="WAN", device="eth0", ipv4_address="dhcp")]
+    out = render_sshd(Settings(ssh_listen="WAN"), ifaces, {})
+    assert "ListenAddress 127.0.0.1" in out
 
 
 def test_networkmanager_render():

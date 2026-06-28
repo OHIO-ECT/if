@@ -1,4 +1,6 @@
 key,value
 ipv6_enabled,false
 nat_enabled,true
+ssh_enabled,false
+ssh_listen,
 commit_confirm_timeout,120

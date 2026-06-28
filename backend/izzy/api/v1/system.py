@@ -141,6 +141,8 @@ def status() -> dict:
         "version": store.version(),
         "ipv6_enabled": s.ipv6_enabled,
         "nat_enabled": s.nat_enabled,
+        "ssh_enabled": s.ssh_enabled,
+        "ssh_listen": s.ssh_listen_names(),
         "commit_confirm_timeout": s.commit_confirm_timeout,
         "interfaces": [i.model_dump() for i in store.load_interfaces()],
         **engine.status(),

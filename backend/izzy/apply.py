@@ -38,7 +38,7 @@ from .models import (
     Settings,
     validate_config,
 )
-from .renderers import render_dnsmasq, render_networkmanager, render_nft
+from .renderers import render_dnsmasq, render_networkmanager, render_nft, render_sshd
 from .store import CsvStore, GitStore
 
 log = logging.getLogger("izzy.apply")
@@ -164,6 +164,61 @@ class Engine:
             conn_id = name[: -len(".nmconnection")]
             self._run(["nmcli", "connection", "up", conn_id], f"activate {conn_id}", check=False)
 
+    # --- sshd: ListenAddress drop-in + service enable/disable ---------------
+    def _live_iface_ips(self) -> dict[str, str]:
+        """device -> first live IPv4 address, used to bind sshd on DHCP interfaces.
+
+        Returns {} in dev mode or when `ip` is unavailable; the renderer then falls
+        back to configured static addresses only."""
+        if not config.APPLY_LIVE:
+            return {}
+        try:
+            proc = subprocess.run(
+                ["ip", "-json", "-4", "addr", "show"], capture_output=True, text=True, timeout=10
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            return {}
+        if proc.returncode != 0:
+            return {}
+        try:
+            data = json.loads(proc.stdout)
+        except ValueError:
+            return {}
+        ips: dict[str, str] = {}
+        for link in data:
+            dev = link.get("ifname")
+            for addr in link.get("addr_info", []):
+                if addr.get("family") == "inet" and addr.get("local") and dev:
+                    ips.setdefault(dev, addr["local"])
+        return ips
+
+    def _apply_ssh(self, bundle: ConfigBundle) -> None:
+        """Render the sshd ListenAddress drop-in and bring the service into the
+        configured state. Best-effort: a box without openssh-server installed (or a
+        dev box without systemctl) must not fail the whole apply, so service calls
+        use check=False."""
+        s = bundle.settings
+        conf = render_sshd(s, bundle.interfaces, self._live_iface_ips())
+        # Always write a render artifact (RENDER_DIR is tmp + overridable) so the
+        # compiled drop-in is inspectable in dev/tests; only the real /etc file is
+        # written when applying live, matching the dnsmasq handling above.
+        config.RENDER_DIR.mkdir(parents=True, exist_ok=True)
+        (config.RENDER_DIR / "sshd_izzy.conf").write_text(conf)
+
+        if not config.APPLY_LIVE:
+            log.info("IZZY_APPLY off; sshd drop-in rendered, live write + service change skipped.")
+            return
+
+        config.SSHD_DROPIN_FILE.parent.mkdir(parents=True, exist_ok=True)
+        config.SSHD_DROPIN_FILE.write_text(conf)
+
+        if s.ssh_enabled:
+            self._run(["systemctl", "enable", "--now", "ssh"], "enable sshd", check=False)
+            # Reload so a changed ListenAddress takes effect without dropping sessions.
+            self._run(["systemctl", "reload", "ssh"], "reload sshd", check=False)
+        else:
+            self._run(["systemctl", "disable", "--now", "ssh"], "disable sshd", check=False)
+
     def _run(self, cmd: list[str], what: str, check: bool = True) -> None:
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True)
@@ -197,6 +252,7 @@ class Engine:
         rendered = self.render(bundle)
         self._dry_check_nft(rendered.nft)
         self._apply_live(rendered)
+        self._apply_ssh(bundle)
 
     # --- public apply (with optional commit-confirm) -----------------------
     async def apply_change(self, message: str, confirm_timeout: int | None = None) -> dict:
@@ -215,6 +271,7 @@ class Engine:
 
             try:
                 self._apply_live(rendered)
+                self._apply_ssh(bundle)
             except ApplyError:
                 # Live apply failed after dry-check passed (rare). Restore tree to
                 # the last good commit and reapply it so tree == live.

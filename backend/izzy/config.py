@@ -38,6 +38,7 @@ RENDER_DIR: Path = _path("IZZY_RENDER_DIR", str(VAR_DIR / "rendered"))
 NFT_RULESET_FILE: Path = RENDER_DIR / "izzy.nft"
 DNSMASQ_CONF_FILE: Path = _path("IZZY_DNSMASQ_CONF", "/etc/dnsmasq.d/izzy.conf")
 NM_CONN_DIR: Path = _path("IZZY_NM_CONN_DIR", "/etc/NetworkManager/system-connections")
+SSHD_DROPIN_FILE: Path = _path("IZZY_SSHD_DROPIN", "/etc/ssh/sshd_config.d/00-izzy.conf")
 
 # --- Behaviour flags --------------------------------------------------------
 # IZZY_APPLY=off  -> render + dry-check only, never touch live services.

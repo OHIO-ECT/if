@@ -65,6 +65,7 @@
       <li><strong>IPv6 blocked by default</strong> until enabled in Settings.</li>
       <li><strong>Anti-lockout.</strong> The on-box localhost UI is always allowed (<code>iif "lo"</code>) and the LAN ships with a locked "Management" rule, so you cannot fully lock yourself out.</li>
       <li><strong>NAT.</strong> A source-network list masquerades out the WAN (the LAN by default) so inside clients reach the uplink; destination NAT (port forwarding) exposes an internal service. Both live on the NAT page.</li>
+      <li><strong>SSH server off by default.</strong> Enable <code>sshd</code> in Settings and choose which interfaces it listens on (leave all unchecked to listen everywhere). Binding is by <code>ListenAddress</code> per interface. It still needs a <code>to firewall</code> rule allowing <code>tcp/22</code> on those interfaces, and the change takes effect on the next <code>apply</code> (and on every boot).</li>
     </ul>
 
     <h2>Lifecycle</h2>

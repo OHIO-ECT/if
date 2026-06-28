@@ -353,17 +353,25 @@ class Settings(BaseModel):
 
     ipv6_enabled: bool = False
     nat_enabled: bool = True
+    # SSH server (sshd) on the box. Off by default: a firewall appliance should not
+    # expose SSH unless the admin deliberately turns it on.
+    ssh_enabled: bool = False
+    # Which logical interfaces sshd binds to, as a comma-separated list of interface
+    # names (e.g. "LAN,OPT1"). Empty means listen on all interfaces (sshd default).
+    ssh_listen: str = ""
     commit_confirm_timeout: int = 120
     extras: dict[str, str] = {}
 
     @classmethod
     def from_rows(cls, rows: list[dict[str, str]]) -> "Settings":
         kv = {r["key"]: r["value"] for r in rows}
-        known = {"ipv6_enabled", "nat_enabled", "commit_confirm_timeout"}
+        known = {"ipv6_enabled", "nat_enabled", "ssh_enabled", "ssh_listen", "commit_confirm_timeout"}
         extras = {k: v for k, v in kv.items() if k not in known}
         return cls(
             ipv6_enabled=kv.get("ipv6_enabled", "false"),
             nat_enabled=kv.get("nat_enabled", "true"),
+            ssh_enabled=kv.get("ssh_enabled", "false"),
+            ssh_listen=kv.get("ssh_listen", ""),
             commit_confirm_timeout=int(kv.get("commit_confirm_timeout", "120")),
             extras=extras,
         )
@@ -372,7 +380,13 @@ class Settings(BaseModel):
         rows = [
             {"key": "ipv6_enabled", "value": "true" if self.ipv6_enabled else "false"},
             {"key": "nat_enabled", "value": "true" if self.nat_enabled else "false"},
+            {"key": "ssh_enabled", "value": "true" if self.ssh_enabled else "false"},
+            {"key": "ssh_listen", "value": self.ssh_listen},
             {"key": "commit_confirm_timeout", "value": str(self.commit_confirm_timeout)},
         ]
         rows.extend({"key": k, "value": v} for k, v in self.extras.items())
         return rows
+
+    def ssh_listen_names(self) -> list[str]:
+        """ssh_listen parsed into a clean list of interface names (empty = all)."""
+        return [n.strip() for n in self.ssh_listen.split(",") if n.strip()]

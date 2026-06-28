@@ -14,7 +14,7 @@ function izzyApp() {
     rules: [],
     counters: {},
     interfaces: [],
-    settings: { ipv6_enabled: false, nat_enabled: true, commit_confirm_timeout: 120 },
+    settings: { ipv6_enabled: false, nat_enabled: true, ssh_enabled: false, ssh_listen: [], commit_confirm_timeout: 120 },
     activeIface: "WAN",
     showReturnRules: false,
 
@@ -352,6 +352,19 @@ function izzyApp() {
     },
     async setNat(val) {
       try { this.settings = await api.patchSettings({ nat_enabled: val }); }
+      catch (e) { this.toast(this.errText(e), true); }
+    },
+    async setSsh(val) {
+      try { this.settings = await api.patchSettings({ ssh_enabled: val }); }
+      catch (e) { this.toast(this.errText(e), true); }
+    },
+    sshListensOn(name) {
+      return (this.settings.ssh_listen || []).includes(name);
+    },
+    async toggleSshListen(name) {
+      const cur = this.settings.ssh_listen || [];
+      const next = cur.includes(name) ? cur.filter(n => n !== name) : [...cur, name];
+      try { this.settings = await api.patchSettings({ ssh_listen: next }); }
       catch (e) { this.toast(this.errText(e), true); }
     },
     async saveTimeout() {

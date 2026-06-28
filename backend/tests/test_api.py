@@ -91,6 +91,22 @@ def test_ipv6_gate(client):
     assert r.status_code == 201
 
 
+def test_ssh_settings_roundtrip(client):
+    # defaults: off, listen on all (empty list)
+    s = client.get("/api/v1/settings", headers=AUTH).json()
+    assert s["ssh_enabled"] is False
+    assert s["ssh_listen"] == []
+    # enable + restrict to LAN
+    r = client.patch("/api/v1/settings", headers=AUTH,
+                     json={"ssh_enabled": True, "ssh_listen": ["LAN"]})
+    assert r.status_code == 200
+    assert r.json()["ssh_enabled"] is True
+    assert r.json()["ssh_listen"] == ["LAN"]
+    # an unknown interface name is rejected
+    bad = client.patch("/api/v1/settings", headers=AUTH, json={"ssh_listen": ["NOPE"]})
+    assert bad.status_code == 422
+
+
 def test_export_is_zip(client):
     z = client.get("/api/v1/config/export", headers=AUTH)
     assert z.status_code == 200 and z.content[:2] == b"PK"

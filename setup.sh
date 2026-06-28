@@ -279,6 +279,7 @@ export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
 apt-get install -y -qq \
   nginx python3-venv python3-pip conntrack dnsmasq nftables network-manager git curl ca-certificates \
+  openssh-server \
   xdg-utils xdg-user-dirs \
   >/dev/null
 log "Packages installed."
