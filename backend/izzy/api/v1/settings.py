@@ -33,6 +33,20 @@ def _ensure_google_ipv6_upstreams(store: CsvStore) -> None:
         store.save_dns(dns)
 
 
+def _default_wan_slaac(store: CsvStore) -> None:
+    """On first IPv6 enable, default the WAN interface to SLAAC (the uplink usually
+    learns its v6 address + gateway from the upstream router's RA). Only when WAN has
+    no IPv6 set yet, so an explicit static / DHCPv6 choice is never overridden."""
+    ifaces = store.load_interfaces()
+    changed = False
+    for i, iface in enumerate(ifaces):
+        if iface.name == "WAN" and not (iface.ipv6_address or "").strip():
+            ifaces[i] = iface.model_copy(update={"ipv6_address": "slaac"})
+            changed = True
+    if changed:
+        store.save_interfaces(ifaces)
+
+
 class SettingsUpdate(BaseModel):
     # Protocol focus: 'ipv4' | 'both' | 'ipv6'. ipv6_enabled is still accepted for
     # back-compat (true -> 'both', false -> 'ipv4').
@@ -87,9 +101,11 @@ def update_settings(body: SettingsUpdate) -> dict:
         if body.commit_confirm_timeout < 5:
             raise HTTPException(422, "commit_confirm_timeout must be at least 5 seconds.")
         s.commit_confirm_timeout = body.commit_confirm_timeout
-    # When IPv6 is newly enabled, seed the Google IPv6 DNS upstreams.
+    # When IPv6 is newly enabled, seed the Google IPv6 DNS upstreams and default the WAN
+    # uplink to SLAAC (before the sync, so it builds the matching ICMPv6 auto rule).
     if s.ipv6_enabled and not was_ipv6:
         _ensure_google_ipv6_upstreams(store)
+        _default_wan_slaac(store)
     store.save_settings(s)
     # Reconcile auto rules so IPv6 SLAAC/DHCPv6 client rules appear/disappear with the
     # protocol mode (settings is saved first so the sync reads the new mode).

@@ -126,6 +126,25 @@ def test_protocol_mode(client):
                         json={"protocol_mode": "nope"}).status_code == 422
 
 
+def test_enabling_ipv6_defaults_wan_to_slaac(client):
+    def wan_v6():
+        ifaces = client.get("/api/v1/interfaces", headers=AUTH).json()
+        return next(i for i in ifaces if i["name"] == "WAN")["ipv6_address"]
+
+    assert wan_v6() == ""                       # no IPv6 at the IPv4 baseline
+    client.patch("/api/v1/settings", headers=AUTH, json={"protocol_mode": "both"})
+    assert wan_v6() == "slaac"                   # defaulted on enable
+    # an explicit choice is never overridden: set WAN static, toggle IPv6 off then on
+    ifaces = client.get("/api/v1/interfaces", headers=AUTH).json()
+    for i in ifaces:
+        if i["name"] == "WAN":
+            i["ipv6_address"] = "2001:db8::1/64"
+    client.put("/api/v1/interfaces", headers=AUTH, json=ifaces)
+    client.patch("/api/v1/settings", headers=AUTH, json={"protocol_mode": "ipv4"})
+    client.patch("/api/v1/settings", headers=AUTH, json={"protocol_mode": "ipv6"})
+    assert wan_v6() == "2001:db8::1/64"
+
+
 def test_enabling_ipv6_seeds_google_v6_dns(client):
     google = {"2001:4860:4860::8888", "2001:4860:4860::8844"}
     dns = client.get("/api/v1/dns", headers=AUTH).json()

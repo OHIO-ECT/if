@@ -359,6 +359,8 @@ function izzyApp() {
       try {
         this.settings = await api.patchSettings({ protocol_mode: mode });
         await this.loadRules();
+        // Enabling IPv6 defaults WAN to SLAAC and seeds DNS, so refresh interfaces too.
+        try { this.interfaces = await api.interfaces(); } catch (e) {}
         // NAT is IPv4-only; if it just got hidden, fall back to Rules.
         if (!this.settings.ipv4_enabled && this.view === "nat") this.view = "rules";
       }
