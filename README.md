@@ -10,6 +10,19 @@ A teaching firewall for university networking labs (Ohio University, McClure Sch
 
 > The teaching thesis: **a firewall is a router that can say no.** The "Allow All" and "Default Deny" rules are real, visible rows, not hidden behavior, and the compiled `nft` output is something the UI shows you, not magic it hides.
 
+## A learning tool for students - never for production
+
+Izzy Firewall is a **teaching tool, built for students to learn on.** Its whole purpose is
+to make firewall, routing, NAT, and DHCP/DNS concepts visible and hands-on in a classroom
+lab.
+
+**It is NOT a production firewall, and it must NEVER, EVER be used to protect a real
+network.** It deliberately trades hardening for clarity: one shared lab credential, a
+plain-HTTP (not HTTPS) web UI, broad teaching conveniences, and defaults chosen to be easy
+to reason about rather than secure. Run it only inside an isolated lab / GNS3 environment.
+Do not put it on the public internet, on a campus production network, or in front of
+anything you actually care about. If you need a real firewall, use a real firewall.
+
 ## Quickstart (fresh VM)
 
 ```bash

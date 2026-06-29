@@ -67,6 +67,25 @@ How to apply:
 - Add it to the Done table and refresh the "most recent ships" line.
 - TODO.md is a repo-only doc (never read from `/opt/izzy/app`), so it needs no `--update` push.
 
+### Apply changes to the live test box; do not nag about commits
+This box is a live TEST box. After a config / firewall / rules change, APPLY it to the
+live box yourself so it is actually running - do not leave it staged for the user to
+apply.
+
+How to apply:
+- Use the apply engine: `apply_change(message)` (renders, validates, dry-checks with
+  `nft -c`, swaps live nft / reloads dnsmasq+NM+sshd, and commits the config tree).
+  Run it with the service env (`IZZY_CONFIG_DIR=/etc/izzy/config`, `IZZY_APPLY=on`, etc.,
+  matching the izzy-backend unit) under sudo.
+- SAFETY (this box is reached over WAN SSH): before applying a firewall change, confirm
+  the rendered nft still contains the anti-lockout paths - `iif "lo" accept`, the
+  established/related accept, the SSH rule (WAN tcp/22), and the web-UI rule (LAN tcp/80,
+  r-0005) - so the apply cannot drop the session. Established connections survive the nft
+  swap via the unconditional established/related accept.
+- The user knows the git / GitHub workflow and commits + pushes themselves. Do NOT end
+  messages asking them to commit, push, or click Commit/Apply - just apply it and report
+  what is now live.
+
 ### Networking uses NetworkManager
 This project manages host network and interface configuration with NetworkManager,
 not systemd-networkd.
