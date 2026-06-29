@@ -18,10 +18,20 @@ nft handles are reassigned on every reload but our comment is not.
 
 from __future__ import annotations
 
+import ipaddress
+
 from ..config import LOG_PREFIX, NFT_FAMILY, NFT_TABLE
 from ..models import Interface, NatMasq, PortForward, Rule, Settings
 
 TAB = "\t"
+
+
+def _is_v6_addr(s: str) -> bool:
+    return ipaddress.ip_address(s).version == 6
+
+
+def _is_v6_net(s: str) -> bool:
+    return ipaddress.ip_network(s, strict=False).version == 6
 
 
 def interface_device_map(interfaces: list[Interface]) -> dict[str, str]:
@@ -101,21 +111,32 @@ def render_nft(
 ) -> str:
     """Render the full ruleset. Only enabled rules are emitted, in CSV order."""
     dev_map = interface_device_map(interfaces)
-    pfs = [p for p in (portforwards or []) if p.enabled]
+    ipv6_on = settings.ipv6_enabled if settings else False
+    # IPv6 NAT only renders when IPv6 is in scope (otherwise a v6 forward/masquerade
+    # would be inert); v4 always renders.
+    pfs = [p for p in (portforwards or []) if p.enabled and (ipv6_on or not _is_v6_addr(p.internal_ip))]
 
     def _pf_dnat(p: PortForward) -> str:
         dev = dev_map.get(p.interface, p.interface)
-        src = f" ip saddr {p.source}" if p.source else ""
-        return (f'{TAB}{TAB}iifname "{dev}" meta nfproto ipv4{src} {p.protocol} dport '
-                f'{p.external_port} dnat ip to {p.internal_ip}:{_pf_ports(p)} comment "pf"')
+        if _is_v6_addr(p.internal_ip):
+            nfproto, saddr = "ipv6", "ip6 saddr"
+            dnat = f"dnat ip6 to [{p.internal_ip}]:{_pf_ports(p)}"  # brackets delimit v6 addr + port
+        else:
+            nfproto, saddr = "ipv4", "ip saddr"
+            dnat = f"dnat ip to {p.internal_ip}:{_pf_ports(p)}"
+        src = f" {saddr} {p.source}" if p.source else ""
+        return (f'{TAB}{TAB}iifname "{dev}" meta nfproto {nfproto}{src} {p.protocol} dport '
+                f'{p.external_port} {dnat} comment "pf"')
 
     def _pf_forward(p: PortForward) -> str:
         # The post-DNAT packet (daddr=internal host, dport=internal port) must be let
         # through the forward chain - F4 locked WAN down, so without this the forward
         # would hit the Default Deny.
         dev = dev_map.get(p.interface, p.interface)
-        src = f" ip saddr {p.source}" if p.source else ""
-        return (f'{TAB}{TAB}iifname "{dev}" meta nfproto ipv4 ip daddr {p.internal_ip}{src} '
+        v6 = _is_v6_addr(p.internal_ip)
+        nfproto, daddr, saddr = ("ipv6", "ip6 daddr", "ip6 saddr") if v6 else ("ipv4", "ip daddr", "ip saddr")
+        src = f" {saddr} {p.source}" if p.source else ""
+        return (f'{TAB}{TAB}iifname "{dev}" meta nfproto {nfproto} {daddr} {p.internal_ip}{src} '
                 f'{p.protocol} dport {_pf_ports(p)} counter accept comment "pf-fwd"')
 
     enabled = [r for r in rules if r.enabled]
@@ -177,17 +198,28 @@ def render_nft(
         lines.append(f"{TAB}}}")
 
     # postrouting chain - source NAT (masquerade) for traffic leaving the WAN, so
-    # LAN/OPT clients can reach the uplink. Rendered only when NAT is enabled and a
-    # WAN device exists; scoped to IPv4 (this teaching firewall is IPv4-focused).
+    # inside clients reach the uplink. Per-network and per-family: a v4 network -> ip
+    # saddr / nfproto ipv4, a v6 network (NAT66, only when IPv6 is in scope) -> ip6 saddr
+    # / nfproto ipv6. Rendered only when NAT is enabled, a WAN device exists, and there
+    # is at least one renderable network.
     nat_on = settings.nat_enabled if settings else True
     wan_dev = dev_map.get("WAN")
-    masq_nets = [m for m in (natmasq or []) if m.enabled]
-    if nat_on and wan_dev and masq_nets:
+    masq_lines: list[str] = []
+    if nat_on and wan_dev:
+        for m in (natmasq or []):
+            if not m.enabled:
+                continue
+            v6 = _is_v6_net(m.network)
+            if v6 and not ipv6_on:
+                continue
+            nfproto, saddr, comment = ("ipv6", "ip6 saddr", "nat6") if v6 else ("ipv4", "ip saddr", "nat")
+            masq_lines.append(f'{TAB}{TAB}meta nfproto {nfproto} oifname "{wan_dev}" {saddr} '
+                              f'{m.network} counter masquerade comment "{comment}"')
+    if masq_lines:
         lines.append("")
         lines.append(f"{TAB}chain postrouting {{")
         lines.append(f"{TAB}{TAB}type nat hook postrouting priority srcnat; policy accept;")
-        for m in masq_nets:
-            lines.append(f'{TAB}{TAB}meta nfproto ipv4 oifname "{wan_dev}" ip saddr {m.network} counter masquerade comment "nat"')
+        lines.extend(masq_lines)
         lines.append(f"{TAB}}}")
 
     lines.append("}")

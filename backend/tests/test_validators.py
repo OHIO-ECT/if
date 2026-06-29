@@ -123,6 +123,15 @@ def test_dns_client6_needs_ipv6():
         DnsEntry(type="client6", address="8.8.8.8")
 
 
+def test_portforward_source_family_must_match_internal_ip():
+    from izzy.models import PortForward
+    with pytest.raises(ValueError, match="same IP family"):
+        PortForward(interface="WAN", external_port="80", internal_ip="2001:db8::5",
+                    source="10.0.0.0/24")
+    PortForward(interface="WAN", external_port="80", internal_ip="2001:db8::5",
+                source="2001:db8::/48")  # ok
+
+
 def test_both_family_rejects_address():
     with pytest.raises(ValueError, match="single-family address"):
         Rule(id="r-1", interface="LAN", family="both", action="accept", source="10.0.0.0/24")

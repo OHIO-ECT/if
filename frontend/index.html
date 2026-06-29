@@ -87,7 +87,7 @@
           <span>Rules</span><span class="ic">🛡️</span>
         </button>
         <div class="heading">Network</div>
-        <button class="navcard" x-show="settings.ipv4_enabled" :class="{active: view==='nat'}" @click="setView('nat')">
+        <button class="navcard" :class="{active: view==='nat'}" @click="setView('nat')">
           <span>NAT</span><span class="ic">🔀</span>
         </button>
         <button class="navcard" :class="{active: view==='dhcp'}" @click="setView('dhcp')">
@@ -338,9 +338,9 @@
         </div>
 
         <!-- ===== NAT ===== -->
-        <div x-show="view==='nat' && settings.ipv4_enabled">
+        <div x-show="view==='nat'">
           <h2 class="section-title">NAT</h2>
-          <p class="section-sub">Source NAT (masquerade) so inside clients reach the uplink, and destination NAT (port forwarding / redirection) to expose an internal service.</p>
+          <p class="section-sub">Source NAT (masquerade) so inside clients reach the uplink, and destination NAT (port forwarding / redirection) to expose an internal service. Works for IPv4 and (when IPv6 is in scope) IPv6 - though most IPv6 networks route without NAT.</p>
 
           <div class="zone" style="border-radius:10px;margin-bottom:16px">
             <div class="kv">
@@ -356,12 +356,7 @@
                   <template x-for="(m,idx) in natmasq" :key="idx">
                     <tr>
                       <td><button class="pill" :class="m.enabled?'on':'off'" @click="m.enabled=!m.enabled" x-text="m.enabled?'on':'off'"></button></td>
-                      <td>
-                        <input :value="cidrIp(m,'network')" @change="setCidrIp(m,'network',$event.target.value)" size="13" class="mono" placeholder="10.0.0.0" title="Source network to NAT (CIDR). You may type a full CIDR like 10.0.0.0/24 - the mask moves to the pull-down when you leave the field." />
-                        <select class="mask" :value="cidrPrefix(m,'network')" @change="setCidrPrefix(m,'network',$event.target.value)">
-                          <template x-for="p in prefixes" :key="p"><option :value="p" x-text="'/'+p"></option></template>
-                        </select>
-                      </td>
+                      <td><input x-model="m.network" size="22" class="mono" placeholder="10.0.0.0/24 or 2001:db8::/64" title="Source network to NAT, as a full CIDR (IPv4 like 10.0.0.0/24, or - when IPv6 is in scope - IPv6 like 2001:db8::/64)." /></td>
                       <td><input x-model="m.description" size="28" /></td>
                       <td><button class="btn sm danger" @click="removeRow('natmasq',idx)">✕</button></td>
                     </tr>
@@ -393,9 +388,9 @@
                   </td>
                   <td><select x-model="p.protocol"><option value="tcp">tcp</option><option value="udp">udp</option></select></td>
                   <td><input x-model="p.external_port" size="5" class="mono" /></td>
-                  <td><input x-model="p.internal_ip" size="16" class="mono" placeholder="10.0.0.5" /></td>
+                  <td><input x-model="p.internal_ip" size="18" class="mono" placeholder="10.0.0.5 / 2001:db8::5" title="Internal host the forward targets. IPv4, or (when IPv6 is in scope) IPv6 - the forward renders for that family." /></td>
                   <td><input x-model="p.internal_port" size="7" class="mono" placeholder="same" title="Internal port on the target host. Leave blank to use the same port as the external port." /></td>
-                  <td><input x-model="p.source" size="18" class="mono" placeholder="any" title="Optional source network (CIDR), e.g. 203.0.113.0/24. Blank = any source." /></td>
+                  <td><input x-model="p.source" size="18" class="mono" placeholder="any" title="Optional source network (CIDR), e.g. 203.0.113.0/24 or 2001:db8::/48. Same IP family as the internal host. Blank = any source." /></td>
                   <td><input x-model="p.description" size="24" /></td>
                   <td><button class="btn sm danger" @click="removeRow('portforwards',idx)">✕</button></td>
                 </tr>

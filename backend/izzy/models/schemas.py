@@ -416,7 +416,8 @@ class Route(CsvModel):
 
 class PortForward(CsvModel):
     """Destination NAT: forward an external proto/port arriving on `interface` to an
-    internal host:port. One single port (not a range) per entry; IPv4 only."""
+    internal host:port. One single port (not a range) per entry; the internal host may
+    be IPv4 or IPv6 (a v6 forward renders only when IPv6 is in scope)."""
 
     CSV_COLUMNS = [
         "interface", "protocol", "external_port", "internal_ip",
@@ -440,14 +441,19 @@ class PortForward(CsvModel):
             if not value.isdigit() or not (1 <= int(value) <= 65535):
                 raise ValueError(f"port forward '{name}' must be a single port 1-65535 (got {value!r}).")
         try:
-            ipaddress.ip_address(self.internal_ip)
+            addr = ipaddress.ip_address(self.internal_ip)
         except ValueError:
             raise ValueError(f"port forward 'internal_ip' must be a bare IP (got {self.internal_ip!r}).")
         if self.source:
             try:
-                ipaddress.ip_network(self.source, strict=False)
+                net = ipaddress.ip_network(self.source, strict=False)
             except ValueError:
                 raise ValueError(f"port forward 'source' must be blank (any) or a CIDR (got {self.source!r}).")
+            if net.version != addr.version:
+                raise ValueError(
+                    f"port forward 'source' ({self.source}) must be the same IP family as "
+                    f"internal_ip ({self.internal_ip})."
+                )
         return self
 
 

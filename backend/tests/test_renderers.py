@@ -80,6 +80,33 @@ def test_nft_nat_masquerade_toggle():
     assert "masquerade" not in none
 
 
+def test_nft_ipv6_masquerade():
+    ifaces = [Interface(name="WAN", device="eth0", ipv4_address="dhcp"),
+              Interface(name="LAN", device="eth1", ipv4_address="10.0.0.1/24")]
+    rules = [Rule(id="r-0099", interface="any", family="any", action="drop", locked=True)]
+    nm = [NatMasq(network="10.0.0.0/24"), NatMasq(network="2001:db8::/64")]
+    on = render_nft(rules, ifaces, Settings(nat_enabled=True, ipv6_enabled=True), None, nm)
+    assert 'meta nfproto ipv4 oifname "eth0" ip saddr 10.0.0.0/24 counter masquerade comment "nat"' in on
+    assert 'meta nfproto ipv6 oifname "eth0" ip6 saddr 2001:db8::/64 counter masquerade comment "nat6"' in on
+    # v6 network is skipped when IPv6 is off; v4 still masquerades.
+    off = render_nft(rules, ifaces, Settings(nat_enabled=True, ipv6_enabled=False), None, nm)
+    assert "2001:db8::/64" not in off and "ip saddr 10.0.0.0/24" in off
+
+
+def test_nft_ipv6_portforward():
+    ifaces = [Interface(name="WAN", device="eth0", ipv4_address="dhcp"),
+              Interface(name="LAN", device="eth1", ipv4_address="10.0.0.1/24")]
+    rules = [Rule(id="r-0099", interface="any", family="any", action="drop", locked=True)]
+    pf = [PortForward(interface="WAN", protocol="tcp", external_port="8080",
+                      internal_ip="2001:db8::5", internal_port="80")]
+    on = render_nft(rules, ifaces, Settings(ipv6_enabled=True), pf)
+    assert 'iifname "eth0" meta nfproto ipv6 tcp dport 8080 dnat ip6 to [2001:db8::5]:80 comment "pf"' in on
+    assert 'iifname "eth0" meta nfproto ipv6 ip6 daddr 2001:db8::5 tcp dport 80 counter accept comment "pf-fwd"' in on
+    # v6 forward is skipped entirely (no prerouting) when IPv6 is off.
+    off = render_nft(rules, ifaces, Settings(ipv6_enabled=False), pf)
+    assert "2001:db8::5" not in off and "prerouting" not in off
+
+
 def test_nft_complex_rule_tokens():
     ifaces = [Interface(name="LAN", device="ens4", ipv4_address="10.0.0.1/24")]
     rules = [
