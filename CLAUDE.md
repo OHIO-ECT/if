@@ -55,6 +55,18 @@ How to apply:
   running copy so it works on THIS box now. (Docs like this file are repo-only; they are
   never read from `/opt/izzy/app`, so they need no push.)
 
+### Log every shipped change in TODO.md
+Every change that ships (lands in the repo AND on the box) gets a Done entry in `TODO.md` -
+including small UI fixes, bug fixes, and refinements, not just big features. Do not leave
+shipped work as informal "session tail" notes; if it shipped, it gets an entry.
+
+How to apply:
+- Give it an ID reusing the area letters (F firewall, N NAT/network, S DHCP/DNS, L lifecycle,
+  O observe, A auth, P provisioning, U UI), a short feature title, a tier (S/M/L/XL), and a
+  Notes cell citing the files/functions touched and any tests added.
+- Add it to the Done table and refresh the "most recent ships" line.
+- TODO.md is a repo-only doc (never read from `/opt/izzy/app`), so it needs no `--update` push.
+
 ### Networking uses NetworkManager
 This project manages host network and interface configuration with NetworkManager,
 not systemd-networkd.

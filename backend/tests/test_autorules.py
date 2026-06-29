@@ -1,0 +1,92 @@
+"""Auto-generated rules synced from interface + protocol configuration."""
+
+import shutil
+
+from izzy import config
+from izzy.autorules import sync_auto_rules
+from izzy.store import CsvStore
+
+
+def _store(tmp_path):
+    d = tmp_path / "config"
+    d.mkdir()
+    for f in config.CONFIG_DEFAULTS_DIR.iterdir():
+        if f.is_file():
+            shutil.copy2(f, d / f.name)
+    s = CsvStore(config_dir=d)
+    s.reset_hwm()
+    return s
+
+
+def _auto(store):
+    return [r for r in store.load_rules() if r.auto]
+
+
+def _set_iface(store, name, **updates):
+    store.save_interfaces([
+        i.model_copy(update=updates) if i.name == name else i for i in store.load_interfaces()
+    ])
+
+
+def test_default_dhcp_client_is_auto(tmp_path):
+    auto = _auto(_store(tmp_path))
+    assert any(r.interface == "WAN" and r.protocol == "udp" and r.dest_port == "68" for r in auto)
+
+
+def test_sync_is_idempotent_after_materialize(tmp_path):
+    s = _store(tmp_path)
+    sync_auto_rules(s)  # materialize (also creates the LAN DHCP/DNS server rules)
+    before = [r.id for r in s.load_rules()]
+    assert sync_auto_rules(s) is False  # second pass: nothing changes
+    assert [r.id for r in s.load_rules()] == before
+
+
+def test_lan_dhcp_scope_creates_server_rules(tmp_path):
+    s = _store(tmp_path)
+    sync_auto_rules(s)
+    auto = _auto(s)
+    # LAN has a v4 DHCP scope -> the box serves DHCP (udp/67) + DNS (tcp_udp/53) there
+    assert any(r.interface == "LAN" and r.protocol == "udp" and r.dest_port == "67" for r in auto)
+    assert any(r.interface == "LAN" and r.protocol == "tcp_udp" and r.dest_port == "53" for r in auto)
+
+
+def test_ipv6_makes_dns_server_rule_both_family(tmp_path):
+    s = _store(tmp_path)
+    st = s.load_settings(); st.protocol_mode = "both"; s.save_settings(st)
+    sync_auto_rules(s)
+    dns = [r for r in _auto(s) if r.protocol == "tcp_udp" and r.dest_port == "53"]
+    assert dns and all(r.family == "both" for r in dns)
+
+
+def test_static_wan_drops_dhcp_client(tmp_path):
+    s = _store(tmp_path)
+    _set_iface(s, "WAN", ipv4_address="203.0.113.2/24")
+    sync_auto_rules(s)
+    assert not any(r.protocol == "udp" and r.dest_port == "68" for r in _auto(s))
+
+
+def test_slaac_dhcpv6_create_and_remove_ipv6_auto_rules(tmp_path):
+    s = _store(tmp_path)
+    st = s.load_settings(); st.protocol_mode = "both"; s.save_settings(st)
+    _set_iface(s, "LAN", ipv6_address="dhcp")  # DHCPv6 client
+    sync_auto_rules(s)
+    auto = _auto(s)
+    assert any(r.interface == "LAN" and r.family == "ipv6" and r.protocol == "udp"
+               and r.dest_port == "546" for r in auto)            # DHCPv6 client
+    assert any(r.interface == "LAN" and r.family == "ipv6" and r.protocol == "icmp" for r in auto)  # ND/RA
+    # turning IPv6 off removes the v6 auto rules (so apply does not hit the family gate)
+    st = s.load_settings(); st.protocol_mode = "ipv4"; s.save_settings(st)
+    sync_auto_rules(s)
+    assert not any(r.family == "ipv6" for r in _auto(s))
+
+
+def test_sync_preserves_disabled_state(tmp_path):
+    s = _store(tmp_path)
+    sync_auto_rules(s)  # materialize
+    # disable the DHCP-client auto rule
+    s.save_rules([r.model_copy(update={"enabled": False})
+                  if r.auto and r.protocol == "udp" and r.dest_port == "68" else r
+                  for r in s.load_rules()])
+    sync_auto_rules(s)  # WAN still DHCP -> rule kept; the disabled state is preserved
+    client = [r for r in _auto(s) if r.protocol == "udp" and r.dest_port == "68"]
+    assert client and all(not r.enabled for r in client)

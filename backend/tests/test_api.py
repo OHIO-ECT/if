@@ -48,6 +48,23 @@ def test_locked_deny_protected(client):
     assert ok.status_code == 200 and ok.json()["action"] == "reject"
 
 
+def test_auto_rule_not_deletable_but_disablable(client):
+    # r-0007 is the auto DHCP-client rule (config-defaults marks it auto)
+    r = client.delete("/api/v1/rules/r-0007", headers=AUTH)
+    assert r.status_code == 422 and "auto-generated" in r.json()["detail"]
+    ok = client.patch("/api/v1/rules/r-0007", headers=AUTH, json={"enabled": False})
+    assert ok.status_code == 200 and ok.json()["enabled"] is False
+
+
+def test_return_traffic_rule_not_deletable_but_disablable(client):
+    # r-0003 is the WAN established,related return-traffic rule (not locked)
+    r = client.delete("/api/v1/rules/r-0003", headers=AUTH)
+    assert r.status_code == 422 and "return-traffic" in r.json()["detail"]
+    # disabling it is still allowed
+    ok = client.patch("/api/v1/rules/r-0003", headers=AUTH, json={"enabled": False})
+    assert ok.status_code == 200 and ok.json()["enabled"] is False
+
+
 def test_move_cannot_pass_deny(client):
     client.post("/api/v1/rules", headers=AUTH, json={"interface": "LAN", "action": "drop"})
     rules = client.get("/api/v1/rules", headers=AUTH).json()

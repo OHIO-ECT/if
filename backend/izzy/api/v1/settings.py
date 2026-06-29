@@ -7,6 +7,7 @@ from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from ...autorules import sync_auto_rules
 from ...models import DnsEntry
 from ...store import CsvStore, GitStore
 from .auth import require_auth
@@ -90,5 +91,8 @@ def update_settings(body: SettingsUpdate) -> dict:
     if s.ipv6_enabled and not was_ipv6:
         _ensure_google_ipv6_upstreams(store)
     store.save_settings(s)
+    # Reconcile auto rules so IPv6 SLAAC/DHCPv6 client rules appear/disappear with the
+    # protocol mode (settings is saved first so the sync reads the new mode).
+    sync_auto_rules(store)
     GitStore().add_all()
     return _view(s)

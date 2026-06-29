@@ -142,12 +142,37 @@
                         <span class="mono" style="color:var(--muted);font-size:11px" x-text="matchSummary(r)"></span>
                       </td>
                       <td><button class="pill" :class="r.enabled?'on':'off'" @click="toggleEnabled(r)" x-text="r.enabled?'on':'off'"></button></td>
-                      <td><button class="btn sm danger" @click="removeRule(r)">✕</button></td>
+                      <td><span class="mono" style="color:var(--muted);font-size:11px" title="Return-traffic rules keep replies flowing (so the LAN keeps internet access). You can disable one, but not delete it.">required</span></td>
                     </tr>
                   </template>
                 </tbody>
               </table>
-              <p class="section-sub" x-show="showReturnRules" x-cloak style="margin:6px 0 0;font-size:11px">Hidden from the main list because they are required plumbing (replies to connections the inside started). Removing one asks for confirmation.</p>
+              <p class="section-sub" x-show="showReturnRules" x-cloak style="margin:6px 0 0;font-size:11px">Hidden from the main list because they are required plumbing (replies to connections the inside started). You can disable one, but not delete it.</p>
+            </div>
+
+            <!-- Auto-generated rules (from interface / protocol config), tucked behind a pulldown -->
+            <div x-show="autoRules.length" style="margin-bottom:10px">
+              <button class="btn sm ghost" @click="showAutoRules=!showAutoRules">
+                <span x-text="showAutoRules ? '▾' : '▸'"></span>
+                Auto-generated rules (<span x-text="autoRules.length"></span>)
+              </button>
+              <table class="rules spread" x-show="showAutoRules" x-cloak style="margin-top:8px">
+                <tbody>
+                  <template x-for="r in autoRules" :key="r.id">
+                    <tr :class="{disabled: !r.enabled}">
+                      <td class="mono" x-text="r.id"></td>
+                      <td x-text="r.interface"></td>
+                      <td>
+                        <span x-text="r.description || matchSummary(r)"></span>
+                        <span class="mono" style="color:var(--muted);font-size:11px" x-text="matchSummary(r)"></span>
+                      </td>
+                      <td><button class="pill" :class="r.enabled?'on':'off'" @click="toggleEnabled(r)" x-text="r.enabled?'on':'off'"></button></td>
+                      <td><span class="mono" style="color:var(--muted);font-size:11px" title="Auto-generated from the interface / protocol configuration (DHCP, SLAAC, or DHCPv6 client). You can disable one, but not delete it; it returns when the config needs it.">auto</span></td>
+                    </tr>
+                  </template>
+                </tbody>
+              </table>
+              <p class="section-sub" x-show="showAutoRules" x-cloak style="margin:6px 0 0;font-size:11px">Built automatically so the firewall can act as a DHCP / SLAAC / DHCPv6 client. Disable to experiment; they reappear when an interface needs them.</p>
             </div>
 
             <table class="rules spread">

@@ -17,6 +17,7 @@ function izzyApp() {
     settings: { protocol_mode: 'ipv4', ipv4_enabled: true, ipv6_enabled: false, nat_enabled: true, ssh_enabled: false, ssh_listen: [], commit_confirm_timeout: 120 },
     activeIface: "WAN",
     showReturnRules: false,
+    showAutoRules: false,
 
     cfg: { dirty: false, pending_confirm: null, deadline: null, version: "", apply_live: true },
     countdown: 0,
@@ -157,7 +158,7 @@ function izzyApp() {
       const isDeny = (r) => r.locked && r.interface === "any";
       const inView = (r) =>
         this.activeIface === "all" || r.interface === this.activeIface || isDeny(r);
-      const out = this.rules.filter((r) => inView(r) && !tucked.has(r.id));
+      const out = this.rules.filter((r) => inView(r) && !tucked.has(r.id) && !r.auto);
       if (this.activeIface !== "all") return out;
       // On the All tab, group by interface (WAN first, per the tab order), keeping
       // each interface's rules in their application order; "any" (Default Deny) last.
@@ -175,6 +176,12 @@ function izzyApp() {
       return this.rules.filter(
         (r) => inView(r) && !r.locked && (r.state || "").includes("established")
       );
+    },
+    // Auto-generated rules (DHCP / SLAAC / DHCPv6 client), maintained from the
+    // interface + protocol config. Tucked behind their own pulldown.
+    get autoRules() {
+      const inView = (r) => this.activeIface === "all" || r.interface === this.activeIface;
+      return this.rules.filter((r) => inView(r) && r.auto);
     },
     counterFor(id) {
       const c = this.counters[id];

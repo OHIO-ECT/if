@@ -151,6 +151,18 @@ def delete_rule(rule_id: str) -> None:
     idx = _find(rules, rule_id)
     if rules[idx].locked:
         raise HTTPException(422, "this rule is locked and cannot be deleted.")
+    if rules[idx].auto:
+        raise HTTPException(
+            422,
+            "auto-generated rules are managed from the interface/protocol configuration; "
+            "they can be disabled but not deleted (one returns when the config needs it).",
+        )
+    if "established" in (rules[idx].state or ""):
+        raise HTTPException(
+            422,
+            "return-traffic (established/related) rules keep replies flowing, so the LAN "
+            "keeps internet access; they can be disabled but not deleted.",
+        )
     rules.pop(idx)
     _stage(rules)
 

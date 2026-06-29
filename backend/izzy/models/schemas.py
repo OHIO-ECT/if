@@ -71,7 +71,7 @@ class CsvModel(BaseModel):
 class Rule(CsvModel):
     CSV_COLUMNS = [
         "id", "interface", "direction", "family", "action", "source", "destination",
-        "protocol", "dest_port", "state", "enabled", "log", "locked", "description",
+        "protocol", "dest_port", "state", "enabled", "log", "locked", "auto", "description",
     ]
 
     id: str
@@ -93,6 +93,9 @@ class Rule(CsvModel):
     enabled: bool = True
     log: bool = False
     locked: bool = False
+    # System-generated from interface/protocol config (DHCP client, SLAAC/DHCPv6).
+    # Shown in the "Auto-generated rules" group; disable-able but not deletable.
+    auto: bool = False
     description: str = ""
 
     @field_validator("protocol")

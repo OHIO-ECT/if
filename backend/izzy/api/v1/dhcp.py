@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from ...autorules import sync_auto_rules
 from ...models import DhcpScope
 from ...store import CsvStore, GitStore
 from .auth import require_auth
@@ -28,5 +29,6 @@ def replace_scopes(items: list[dict]) -> list[dict]:
         if s.interface not in iface_names:
             raise HTTPException(422, f"DHCP scope references unknown interface {s.interface!r}.")
     store.save_dhcp(models)
+    sync_auto_rules(store)  # add/remove the DHCP/DNS server auto rules for these scopes
     GitStore().add_all()
     return [m.model_dump() for m in models]

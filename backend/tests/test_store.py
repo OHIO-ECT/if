@@ -6,7 +6,7 @@ from izzy import config
 from izzy.models import Rule
 from izzy.store import CsvStore
 
-HEADER = "id,interface,direction,family,action,source,destination,protocol,dest_port,state,enabled,log,locked,description"
+HEADER = "id,interface,direction,family,action,source,destination,protocol,dest_port,state,enabled,log,locked,auto,description"
 
 
 def _store(tmp_path) -> CsvStore:
