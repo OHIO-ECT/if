@@ -529,6 +529,16 @@ class Settings(BaseModel):
     # mode + hint).
     ipv6_nat_enabled: bool = False
     ipv6_pd_enabled: bool = False
+    # NAT64 (stateful, via the Jool kernel module): IPv6-only clients reach the IPv4
+    # internet. Off by default. nat64_prefix is the translation prefix (the well-known
+    # 64:ff9b::/96 by default); nat64_pool4 is the IPv4 source pool for translated
+    # traffic (empty = use the WAN interface's IPv4 at apply time); nat64_dns64 is the
+    # DNS64 resolver advertised to v6-only clients (dnsmasq has no DNS64, so we point
+    # clients at a resolver that synthesizes AAAA through the prefix).
+    nat64_enabled: bool = False
+    nat64_prefix: str = "64:ff9b::/96"
+    nat64_pool4: str = ""
+    nat64_dns64: str = "2001:4860:4860::6464"
     # SSH server (sshd) on the box. Off by default: a firewall appliance should not
     # expose SSH unless the admin deliberately turns it on.
     ssh_enabled: bool = False
@@ -550,6 +560,52 @@ class Settings(BaseModel):
             data = {**data, "protocol_mode": "both" if on else "ipv4"}
         return data
 
+    @field_validator("nat64_prefix")
+    @classmethod
+    def _check_nat64_prefix(cls, v: str) -> str:
+        v = (v or "").strip()
+        if not v:
+            return "64:ff9b::/96"
+        try:
+            net = ipaddress.ip_network(v, strict=False)
+        except ValueError:
+            raise ValueError(f"'nat64_prefix' must be an IPv6 CIDR like 64:ff9b::/96 (got {v!r}).")
+        if net.version != 6:
+            raise ValueError(f"'nat64_prefix' must be IPv6, not IPv4 (got {v!r}).")
+        # Jool only accepts these pool6 prefix lengths (RFC 6052).
+        if net.prefixlen not in (32, 40, 48, 56, 64, 96):
+            raise ValueError(
+                f"'nat64_prefix' length /{net.prefixlen} is not allowed; Jool requires "
+                f"/32, /40, /48, /56, /64, or /96 (the well-known prefix is 64:ff9b::/96)."
+            )
+        return v
+
+    @field_validator("nat64_pool4")
+    @classmethod
+    def _check_nat64_pool4(cls, v: str) -> str:
+        v = (v or "").strip()
+        if v:
+            try:
+                addr = ipaddress.ip_address(v)
+            except ValueError:
+                raise ValueError(f"'nat64_pool4' must be a bare IPv4 address or empty (got {v!r}).")
+            if addr.version != 4:
+                raise ValueError(f"'nat64_pool4' must be IPv4, not IPv6 (got {v!r}).")
+        return v
+
+    @field_validator("nat64_dns64")
+    @classmethod
+    def _check_nat64_dns64(cls, v: str) -> str:
+        v = (v or "").strip()
+        if v:
+            try:
+                addr = ipaddress.ip_address(v)
+            except ValueError:
+                raise ValueError(f"'nat64_dns64' must be a bare IPv6 address or empty (got {v!r}).")
+            if addr.version != 6:
+                raise ValueError(f"'nat64_dns64' must be an IPv6 address (got {v!r}).")
+        return v
+
     @property
     def ipv6_enabled(self) -> bool:
         return self.protocol_mode in ("both", "ipv6")
@@ -562,7 +618,8 @@ class Settings(BaseModel):
     def from_rows(cls, rows: list[dict[str, str]]) -> "Settings":
         kv = {r["key"]: r["value"] for r in rows}
         known = {"protocol_mode", "ipv6_enabled", "nat_enabled", "ipv6_nat_enabled",
-                 "ipv6_pd_enabled", "ssh_enabled", "ssh_listen", "commit_confirm_timeout"}
+                 "ipv6_pd_enabled", "nat64_enabled", "nat64_prefix", "nat64_pool4",
+                 "nat64_dns64", "ssh_enabled", "ssh_listen", "commit_confirm_timeout"}
         extras = {k: v for k, v in kv.items() if k not in known}
         if "protocol_mode" in kv:
             mode = kv["protocol_mode"]
@@ -574,6 +631,10 @@ class Settings(BaseModel):
             nat_enabled=kv.get("nat_enabled", "true"),
             ipv6_nat_enabled=kv.get("ipv6_nat_enabled", "false"),
             ipv6_pd_enabled=kv.get("ipv6_pd_enabled", "false"),
+            nat64_enabled=kv.get("nat64_enabled", "false"),
+            nat64_prefix=kv.get("nat64_prefix", "64:ff9b::/96"),
+            nat64_pool4=kv.get("nat64_pool4", ""),
+            nat64_dns64=kv.get("nat64_dns64", "2001:4860:4860::6464"),
             ssh_enabled=kv.get("ssh_enabled", "false"),
             ssh_listen=kv.get("ssh_listen", ""),
             commit_confirm_timeout=int(kv.get("commit_confirm_timeout", "120")),
@@ -586,6 +647,10 @@ class Settings(BaseModel):
             {"key": "nat_enabled", "value": "true" if self.nat_enabled else "false"},
             {"key": "ipv6_nat_enabled", "value": "true" if self.ipv6_nat_enabled else "false"},
             {"key": "ipv6_pd_enabled", "value": "true" if self.ipv6_pd_enabled else "false"},
+            {"key": "nat64_enabled", "value": "true" if self.nat64_enabled else "false"},
+            {"key": "nat64_prefix", "value": self.nat64_prefix},
+            {"key": "nat64_pool4", "value": self.nat64_pool4},
+            {"key": "nat64_dns64", "value": self.nat64_dns64},
             {"key": "ssh_enabled", "value": "true" if self.ssh_enabled else "false"},
             {"key": "ssh_listen", "value": self.ssh_listen},
             {"key": "commit_confirm_timeout", "value": str(self.commit_confirm_timeout)},

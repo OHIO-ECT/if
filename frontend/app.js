@@ -14,7 +14,7 @@ function izzyApp() {
     rules: [],
     counters: {},
     interfaces: [],
-    settings: { protocol_mode: 'ipv4', ipv4_enabled: true, ipv6_enabled: false, nat_enabled: true, ipv6_nat_enabled: false, ipv6_pd_enabled: false, ssh_enabled: false, ssh_listen: [], commit_confirm_timeout: 120 },
+    settings: { protocol_mode: 'ipv4', ipv4_enabled: true, ipv6_enabled: false, nat_enabled: true, ipv6_nat_enabled: false, ipv6_pd_enabled: false, nat64_enabled: false, nat64_prefix: '64:ff9b::/96', nat64_pool4: '', nat64_dns64: '2001:4860:4860::6464', ssh_enabled: false, ssh_listen: [], commit_confirm_timeout: 120 },
     activeIface: "WAN",
     showAutoRules: false,
 
@@ -377,6 +377,20 @@ function izzyApp() {
     async setIpv6Nat(val) {
       try { this.settings = await api.patchSettings({ ipv6_nat_enabled: val }); }
       catch (e) { this.toast(this.errText(e), true); }
+    },
+    // NAT64 (Jool): a toggle plus the prefix / pool4 / DNS64 text fields (saved together).
+    async setNat64(val) {
+      try { this.settings = await api.patchSettings({ nat64_enabled: val }); }
+      catch (e) { this.toast(this.errText(e), true); }
+    },
+    async saveNat64() {
+      try {
+        this.settings = await api.patchSettings({
+          nat64_prefix: this.settings.nat64_prefix, nat64_pool4: this.settings.nat64_pool4,
+          nat64_dns64: this.settings.nat64_dns64,
+        });
+        this.toast("Saved.");
+      } catch (e) { this.toast(this.errText(e), true); }
     },
     async setSsh(val) {
       // The settings PATCH syncs the SSH auto rules; reload rules so the group updates.

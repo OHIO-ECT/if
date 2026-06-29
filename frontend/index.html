@@ -407,6 +407,23 @@
             <button class="btn" @click="addRow('portforwards',{interface:'WAN',protocol:'tcp',external_port:'',internal_ip:'',internal_port:'',source:'',enabled:true,description:''})">+ Row</button>
             <button class="btn primary" @click="saveResource('portforwards')">Save</button>
           </div>
+
+          <!-- NAT64: IPv6-only clients reach the IPv4 internet via the Jool module. IPv6 only. -->
+          <div class="zone" style="border-radius:10px;margin-top:18px" x-show="settings.ipv6_enabled" x-cloak>
+            <div class="kv">
+              <span><strong>NAT64 (IPv6-only &rarr; IPv4)</strong><br><small style="color:var(--muted)">Let IPv6-only clients reach the IPv4 internet: the Jool kernel module translates traffic sent to the NAT64 prefix into IPv4. Apply to take effect.</small></span>
+              <button class="pill" :class="settings.nat64_enabled?'on':'off'" @click="setNat64(!settings.nat64_enabled)" x-text="settings.nat64_enabled?'enabled':'disabled'"></button>
+            </div>
+            <div style="margin-top:12px" :style="settings.nat64_enabled ? '' : 'opacity:.5'">
+              <div class="row" style="flex-wrap:wrap;gap:16px;align-items:flex-end">
+                <label>NAT64 prefix<br><input x-model="settings.nat64_prefix" size="16" class="mono" placeholder="64:ff9b::/96" title="IPv6 prefix clients send to. The well-known prefix is 64:ff9b::/96; Jool allows /32, /40, /48, /56, /64, /96." /></label>
+                <label>Pool4 (IPv4 source)<br><input x-model="settings.nat64_pool4" size="16" class="mono" placeholder="(WAN address)" title="IPv4 address translated traffic is sourced from. Blank = the WAN interface's own IPv4, resolved at apply time." /></label>
+                <label>DNS64 resolver<br><input x-model="settings.nat64_dns64" size="24" class="mono" placeholder="2001:4860:4860::6464" title="DNS64 resolver advertised to IPv6-only clients (dnsmasq cannot synthesize AAAA itself). Default is Google Public DNS64, which uses the 64:ff9b::/96 prefix." /></label>
+                <button class="btn primary" @click="saveNat64()">Save</button>
+              </div>
+              <p class="section-sub" style="margin:8px 0 0">DNS64: IPv6-only clients are told to use the resolver above, which fabricates AAAA records for IPv4-only hosts through the NAT64 prefix - so the client gets a v6 address that Jool then translates to IPv4. A forward rule for the prefix is added automatically so the traffic survives the locked-down forward chain.</p>
+            </div>
+          </div>
         </div>
 
         <!-- ===== DHCP ===== -->

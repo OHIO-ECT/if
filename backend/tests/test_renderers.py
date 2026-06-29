@@ -2,7 +2,7 @@
 
 from izzy import config
 from izzy.models import DhcpScope, DnsEntry, Interface, NatMasq, PortForward, Route, Rule, Settings
-from izzy.renderers import render_dnsmasq, render_networkmanager, render_nft, render_sshd
+from izzy.renderers import render_dnsmasq, render_jool, render_networkmanager, render_nft, render_sshd
 from izzy.store import CsvStore
 
 
@@ -359,6 +359,54 @@ def test_networkmanager_ipv6_pd():
     assert "[ipv6]\nmethod=ignore" in off["izzy-wan.nmconnection"]
     assert "dhcp-pd-hint" not in off["izzy-wan.nmconnection"]
     assert "method=shared" not in off["izzy-lan.nmconnection"]
+
+
+def test_jool_nat64_config():
+    import json as _json
+    # default prefix (64:ff9b::/96) + WAN ip as pool4
+    cfg = _json.loads(render_jool(Settings(nat64_enabled=True), "203.0.113.10"))
+    assert cfg["framework"] == "netfilter"
+    assert cfg["global"]["pool6"] == "64:ff9b::/96"
+    assert {p["protocol"] for p in cfg["pool4"]} == {"TCP", "UDP", "ICMP"}
+    assert all(p["prefix"] == "203.0.113.10/32" for p in cfg["pool4"])
+    # an explicit pool4 wins over the WAN ip
+    cfg2 = _json.loads(render_jool(Settings(nat64_enabled=True, nat64_pool4="198.51.100.7"), "203.0.113.10"))
+    assert all(p["prefix"] == "198.51.100.7/32" for p in cfg2["pool4"])
+    # off -> empty; on but no v4 source resolvable -> empty
+    assert render_jool(Settings(nat64_enabled=False), "203.0.113.10") == ""
+    assert render_jool(Settings(nat64_enabled=True), None) == ""
+
+
+def test_nft_nat64_forward_accept():
+    ifaces = [Interface(name="WAN", device="eth0", ipv4_address="dhcp"),
+              Interface(name="LAN", device="eth1", ipv4_address="10.0.0.1/24")]
+    deny = Rule(id="r-0099", interface="any", family="any", action="drop", locked=True)
+    on = render_nft([deny], ifaces, Settings(protocol_mode="both", nat64_enabled=True))
+    assert 'ip6 daddr 64:ff9b::/96 counter accept comment "nat64"' in on
+    # gone when NAT64 is off, and when IPv6 is out of scope
+    assert "nat64" not in render_nft([deny], ifaces, Settings(protocol_mode="both", nat64_enabled=False))
+    assert "nat64" not in render_nft([deny], ifaces, Settings(protocol_mode="ipv4", nat64_enabled=True))
+
+
+def test_dnsmasq_nat64_advertises_dns64():
+    ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24")]
+    on = render_dnsmasq([], [], ifaces, Settings(protocol_mode="both", nat64_enabled=True))
+    assert "dhcp-option=option6:dns-server,[2001:4860:4860::6464]" in on
+    # not advertised when NAT64 off, or when IPv6 is out of scope
+    assert "2001:4860:4860::6464" not in render_dnsmasq([], [], ifaces, Settings(protocol_mode="both", nat64_enabled=False))
+    assert "option6:dns-server" not in render_dnsmasq([], [], ifaces, Settings(protocol_mode="ipv4", nat64_enabled=True))
+
+
+def test_settings_nat64_roundtrip_and_validation():
+    import pytest
+    s = Settings(nat64_enabled=True, nat64_pool4="203.0.113.10")
+    back = Settings.from_rows(s.to_rows())
+    assert back.nat64_enabled and back.nat64_prefix == "64:ff9b::/96" and back.nat64_pool4 == "203.0.113.10"
+    # a non-Jool prefix length and a non-IPv4 pool4 are rejected
+    with pytest.raises(Exception):
+        Settings(nat64_prefix="2001:db8::/100")
+    with pytest.raises(Exception):
+        Settings(nat64_pool4="not-an-ip")
 
 
 def test_dnsmasq_pd_downstream_no_double_ra():

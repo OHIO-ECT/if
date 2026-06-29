@@ -48,11 +48,18 @@ def render_dnsmasq(
             lines.append(f"address=/{h.name}/{h.address}")
         else:
             lines.append(f"{_rec[h.record]}={h.name},{h.address}")
-    # IPv6 DNS servers advertised to SLAAC (RA RDNSS) and DHCPv6 clients.
-    if ipv6_on and client6:
-        servers = ",".join(f"[{c.address}]" for c in client6)
+    # IPv6 DNS servers advertised to SLAAC (RA RDNSS) and DHCPv6 clients. When NAT64 is
+    # on, the DNS64 resolver leads the list: dnsmasq cannot synthesize AAAA itself, so
+    # v6-only clients must use a DNS64 resolver that fabricates AAAA records through the
+    # NAT64 prefix (otherwise they never learn a v6 address to send v4-only hosts).
+    dns6 = [c.address for c in client6]
+    nat64_dns64 = (settings.nat64_dns64 if settings else "") or ""
+    if ipv6_on and settings and settings.nat64_enabled and nat64_dns64 and nat64_dns64 not in dns6:
+        dns6.insert(0, nat64_dns64)
+    if ipv6_on and dns6:
+        servers = ",".join(f"[{a}]" for a in dns6)
         lines.append(f"dhcp-option=option6:dns-server,{servers}")
-    if upstreams or hosts or (ipv6_on and client6):
+    if upstreams or hosts or (ipv6_on and dns6):
         lines.append("")
 
     # --- DHCP ----------------------------------------------------------------

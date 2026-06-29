@@ -168,6 +168,12 @@ def render_nft(
         lines.append(_emit(rule))
     for p in pfs:
         lines.append(_pf_forward(p))
+    # NAT64: let IPv6 traffic destined to the translation prefix reach Jool (which hooks
+    # netfilter to rewrite v6->v4). Without this the F4 locked-down forward chain would
+    # drop it at the Default Deny before Jool gets to translate it.
+    nat64_on = bool(settings and settings.nat64_enabled and ipv6_on)
+    if nat64_on:
+        lines.append(f'{TAB}{TAB}ip6 daddr {settings.nat64_prefix} counter accept comment "nat64"')
     for rule in deny:
         lines.append(_emit(rule))
     lines.append(f"{TAB}}}")

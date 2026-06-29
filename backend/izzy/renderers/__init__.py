@@ -5,6 +5,7 @@ the "intent is CSV, implementation is rendered" boundary crisp.
 """
 
 from .dnsmasq import render_dnsmasq
+from .jool import render_jool
 from .networkmanager import render_networkmanager
 from .nft import interface_device_map, render_nft
 from .sshd import render_sshd
@@ -15,4 +16,5 @@ __all__ = [
     "render_dnsmasq",
     "render_networkmanager",
     "render_sshd",
+    "render_jool",
 ]

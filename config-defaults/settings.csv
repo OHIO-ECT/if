@@ -3,6 +3,10 @@ protocol_mode,ipv4
 nat_enabled,true
 ipv6_nat_enabled,false
 ipv6_pd_enabled,false
+nat64_enabled,false
+nat64_prefix,64:ff9b::/96
+nat64_pool4,
+nat64_dns64,2001:4860:4860::6464
 ssh_enabled,false
 ssh_listen,
 commit_confirm_timeout,120

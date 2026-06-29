@@ -5,10 +5,10 @@ from __future__ import annotations
 from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from ...autorules import sync_auto_rules
-from ...models import DnsEntry
+from ...models import DnsEntry, Settings
 from ...store import CsvStore, GitStore
 from .auth import require_auth
 
@@ -55,6 +55,10 @@ class SettingsUpdate(BaseModel):
     nat_enabled: Optional[bool] = None
     ipv6_nat_enabled: Optional[bool] = None
     ipv6_pd_enabled: Optional[bool] = None
+    nat64_enabled: Optional[bool] = None
+    nat64_prefix: Optional[str] = None
+    nat64_pool4: Optional[str] = None
+    nat64_dns64: Optional[str] = None
     ssh_enabled: Optional[bool] = None
     # Interface names sshd should listen on; empty list = all interfaces.
     ssh_listen: Optional[List[str]] = None
@@ -69,6 +73,10 @@ def _view(s) -> dict:
         "nat_enabled": s.nat_enabled,
         "ipv6_nat_enabled": s.ipv6_nat_enabled,
         "ipv6_pd_enabled": s.ipv6_pd_enabled,
+        "nat64_enabled": s.nat64_enabled,
+        "nat64_prefix": s.nat64_prefix,
+        "nat64_pool4": s.nat64_pool4,
+        "nat64_dns64": s.nat64_dns64,
         "ssh_enabled": s.ssh_enabled,
         "ssh_listen": s.ssh_listen_names(),
         "commit_confirm_timeout": s.commit_confirm_timeout,
@@ -96,6 +104,15 @@ def update_settings(body: SettingsUpdate) -> dict:
         s.ipv6_nat_enabled = body.ipv6_nat_enabled
     if body.ipv6_pd_enabled is not None:
         s.ipv6_pd_enabled = body.ipv6_pd_enabled
+    # NAT64 (validated by the Settings field validators on assignment).
+    if body.nat64_enabled is not None:
+        s.nat64_enabled = body.nat64_enabled
+    if body.nat64_prefix is not None:
+        s.nat64_prefix = body.nat64_prefix
+    if body.nat64_pool4 is not None:
+        s.nat64_pool4 = body.nat64_pool4
+    if body.nat64_dns64 is not None:
+        s.nat64_dns64 = body.nat64_dns64
     if body.ssh_enabled is not None:
         s.ssh_enabled = body.ssh_enabled
     if body.ssh_listen is not None:
@@ -109,6 +126,14 @@ def update_settings(body: SettingsUpdate) -> dict:
         if body.commit_confirm_timeout < 5:
             raise HTTPException(422, "commit_confirm_timeout must be at least 5 seconds.")
         s.commit_confirm_timeout = body.commit_confirm_timeout
+    # Settings has no validate-on-assignment, so re-run the field validators the way a
+    # load would (round-trip through to_rows/from_rows). A bad NAT64 prefix/address is
+    # then a 422 here, not a value that bricks the next settings load.
+    try:
+        Settings.from_rows(s.to_rows())
+    except ValidationError as e:
+        errs = e.errors()
+        raise HTTPException(422, errs[0].get("msg", "invalid settings") if errs else "invalid settings")
     # When IPv6 is newly enabled, seed the Google IPv6 DNS upstreams and default the WAN
     # uplink to SLAAC (before the sync, so it builds the matching ICMPv6 auto rule).
     if s.ipv6_enabled and not was_ipv6:

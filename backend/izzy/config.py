@@ -39,6 +39,10 @@ NFT_RULESET_FILE: Path = RENDER_DIR / "izzy.nft"
 DNSMASQ_CONF_FILE: Path = _path("IZZY_DNSMASQ_CONF", "/etc/dnsmasq.d/izzy.conf")
 NM_CONN_DIR: Path = _path("IZZY_NM_CONN_DIR", "/etc/NetworkManager/system-connections")
 SSHD_DROPIN_FILE: Path = _path("IZZY_SSHD_DROPIN", "/etc/ssh/sshd_config.d/00-izzy.conf")
+# Jool NAT64: the live instance config (JSON, loaded with `jool file handle`) and the
+# netfilter instance name the apply step adds/removes.
+JOOL_CONFIG_FILE: Path = _path("IZZY_JOOL_CONFIG", "/etc/jool/izzy-nat64.json")
+JOOL_INSTANCE: str = os.environ.get("IZZY_JOOL_INSTANCE", "izzy-nat64")
 
 # --- Behaviour flags --------------------------------------------------------
 # IZZY_APPLY=off  -> render + dry-check only, never touch live services.

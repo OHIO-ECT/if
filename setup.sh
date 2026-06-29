@@ -280,9 +280,16 @@ apt-get update -qq
 apt-get install -y -qq \
   nginx python3-venv python3-pip conntrack dnsmasq nftables network-manager git curl ca-certificates \
   openssh-server \
+  jool-dkms jool-tools \
   xdg-utils xdg-user-dirs \
   >/dev/null
 log "Packages installed."
+
+# Jool (NAT64) kernel module: load it at boot so the backend can (re)load its NAT64
+# instance on every apply. The module is inert until an instance is configured, so this
+# is harmless when NAT64 is off. (jool-dkms builds against the running kernel above.)
+echo "jool" > /etc/modules-load.d/izzy-jool.conf
+modprobe jool 2>/dev/null || warn "jool module not loadable yet (a reboot after a kernel update may be needed)."
 
 # ---- 2. systemd-resolved stub off (frees :53 for dnsmasq) ------------------
 log "Disabling systemd-resolved stub listener (port 53)..."

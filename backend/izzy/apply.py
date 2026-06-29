@@ -18,9 +18,11 @@ diverge the tree from the live services.
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import json
 import logging
 import secrets
+import shutil
 import subprocess
 import time
 from dataclasses import dataclass, field
@@ -38,7 +40,7 @@ from .models import (
     Settings,
     validate_config,
 )
-from .renderers import render_dnsmasq, render_networkmanager, render_nft, render_sshd
+from .renderers import render_dnsmasq, render_jool, render_networkmanager, render_nft, render_sshd
 from .store import CsvStore, GitStore
 
 log = logging.getLogger("izzy.apply")
@@ -219,6 +221,52 @@ class Engine:
         else:
             self._run(["systemctl", "disable", "--now", "ssh"], "disable sshd", check=False)
 
+    # --- NAT64 (Jool): render the instance config + load/unload the module ---------
+    def _wan_ipv4(self, interfaces) -> str | None:
+        """The WAN interface's IPv4 (its static host address, else the live DHCP one),
+        used as Jool's pool4 source for translated NAT64 traffic. None if unresolvable."""
+        wan = next((i for i in interfaces if i.name == "WAN"), None)
+        if wan is None:
+            return None
+        addr = (wan.ipv4_address or "").strip()
+        if addr and addr != "dhcp":
+            try:
+                return str(ipaddress.ip_interface(addr).ip)
+            except ValueError:
+                return None
+        return self._live_iface_ips().get(wan.device)
+
+    def _apply_nat64(self, bundle: ConfigBundle) -> None:
+        """Render the Jool NAT64 instance config and bring the kernel instance into the
+        configured state. Best-effort: a box without the Jool module installed (or a dev
+        box) must not fail the apply, so every jool/modprobe call uses check=False."""
+        s = bundle.settings
+        conf = render_jool(s, self._wan_ipv4(bundle.interfaces))
+        config.RENDER_DIR.mkdir(parents=True, exist_ok=True)
+        (config.RENDER_DIR / "jool-nat64.json").write_text(conf)
+
+        if not config.APPLY_LIVE:
+            log.info("IZZY_APPLY off; jool NAT64 config rendered, live load skipped.")
+            return
+
+        # The Jool CLI is only present once jool-tools is installed (full setup.sh, not
+        # --update). Without it, skip the live load rather than fail the whole apply -
+        # NAT64 stays an inert rendered artifact until the box is fully provisioned.
+        if not shutil.which("jool"):
+            log.info("jool not installed; NAT64 live load skipped (config rendered).")
+            return
+
+        if s.nat64_enabled and conf:
+            self._run(["modprobe", "jool"], "load jool module", check=False)
+            config.JOOL_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
+            config.JOOL_CONFIG_FILE.write_text(conf)
+            # Remove any prior instance first so the reload fully replaces it (idempotent).
+            self._run(["jool", "instance", "remove", config.JOOL_INSTANCE], "remove old jool instance", check=False)
+            self._run(["jool", "file", "handle", str(config.JOOL_CONFIG_FILE)], "load jool NAT64 instance", check=False)
+        else:
+            # NAT64 off (or no v4 source resolvable): ensure the instance is gone.
+            self._run(["jool", "instance", "remove", config.JOOL_INSTANCE], "remove jool instance", check=False)
+
     def _run(self, cmd: list[str], what: str, check: bool = True) -> None:
         try:
             proc = subprocess.run(cmd, capture_output=True, text=True)
@@ -253,6 +301,7 @@ class Engine:
         self._dry_check_nft(rendered.nft)
         self._apply_live(rendered)
         self._apply_ssh(bundle)
+        self._apply_nat64(bundle)
 
     # --- public apply (with optional commit-confirm) -----------------------
     async def apply_change(self, message: str, confirm_timeout: int | None = None) -> dict:
@@ -272,6 +321,7 @@ class Engine:
             try:
                 self._apply_live(rendered)
                 self._apply_ssh(bundle)
+                self._apply_nat64(bundle)
             except ApplyError:
                 # Live apply failed after dry-check passed (rare). Restore tree to
                 # the last good commit and reapply it so tree == live.
