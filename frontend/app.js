@@ -522,6 +522,10 @@ function izzyApp() {
         const payload = this[kind].map((row) =>
           Object.fromEntries(Object.entries(row).filter(([k]) => !k.startsWith("_"))));
         this[kind] = await put(payload);
+        // Interfaces / DHCP saves trigger the backend auto-rule sync (add/remove
+        // DHCP / SLAAC / DHCPv6 / server rules), so reload rules to refresh the
+        // Auto-generated group immediately instead of waiting for the status poll.
+        if (kind === "interfaces" || kind === "dhcp") await this.loadRules();
         await this.refreshStatus();
         // Tell the truth: only claim it's staged when the save actually changed
         // the committed config. Otherwise the "saved (staged)" toast contradicts a
