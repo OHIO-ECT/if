@@ -16,7 +16,6 @@ function izzyApp() {
     interfaces: [],
     settings: { protocol_mode: 'ipv4', ipv4_enabled: true, ipv6_enabled: false, nat_enabled: true, ssh_enabled: false, ssh_listen: [], commit_confirm_timeout: 120 },
     activeIface: "WAN",
-    showReturnRules: false,
     showAutoRules: false,
 
     cfg: { dirty: false, pending_confirm: null, deadline: null, version: "", apply_live: true },
@@ -151,14 +150,20 @@ function izzyApp() {
       if (n === "ALL") return "all";
       return "opt";
     },
+    // System-managed rules: auto rules (DHCP / SLAAC / DHCPv6 client + DHCP / DNS /
+    // SSH server) and return-traffic (established,related) rules. Both are disable-able
+    // but not deletable, hidden from the main list, and shown together in the single
+    // "Auto-generated rules" group.
+    isManaged(r) {
+      return r.auto || (!r.locked && (r.state || "").includes("established"));
+    },
     get visibleRules() {
-      const tucked = new Set(this.tuckedRules.map((r) => r.id));
       // Only the locked any/any Default Deny shows on every tab; other rules (incl. a
-      // locked LAN anti-lockout rule) show on their own interface. Tucked rules hidden.
+      // locked LAN anti-lockout rule) show on their own interface. Managed rules hidden.
       const isDeny = (r) => r.locked && r.interface === "any";
       const inView = (r) =>
         this.activeIface === "all" || r.interface === this.activeIface || isDeny(r);
-      const out = this.rules.filter((r) => inView(r) && !tucked.has(r.id) && !r.auto);
+      const out = this.rules.filter((r) => inView(r) && !this.isManaged(r));
       if (this.activeIface !== "all") return out;
       // On the All tab, group by interface (WAN first, per the tab order), keeping
       // each interface's rules in their application order; "any" (Default Deny) last.
@@ -169,19 +174,9 @@ function izzyApp() {
         .sort((a, b) => rank(a.r.interface) - rank(b.r.interface) || a.i - b.i)
         .map((x) => x.r);
     },
-    // Return-traffic (established,related) rules are tucked behind a pulldown so they
-    // do not clutter the main list. Scoped to the current interface view.
-    get tuckedRules() {
-      const inView = (r) => this.activeIface === "all" || r.interface === this.activeIface;
-      return this.rules.filter(
-        (r) => inView(r) && !r.locked && (r.state || "").includes("established")
-      );
-    },
-    // Auto-generated rules (DHCP / SLAAC / DHCPv6 client), maintained from the
-    // interface + protocol config. Tucked behind their own pulldown.
     get autoRules() {
       const inView = (r) => this.activeIface === "all" || r.interface === this.activeIface;
-      return this.rules.filter((r) => inView(r) && r.auto);
+      return this.rules.filter((r) => inView(r) && this.isManaged(r));
     },
     counterFor(id) {
       const c = this.counters[id];
@@ -374,7 +369,8 @@ function izzyApp() {
       catch (e) { this.toast(this.errText(e), true); }
     },
     async setSsh(val) {
-      try { this.settings = await api.patchSettings({ ssh_enabled: val }); }
+      // The settings PATCH syncs the SSH auto rules; reload rules so the group updates.
+      try { this.settings = await api.patchSettings({ ssh_enabled: val }); await this.loadRules(); }
       catch (e) { this.toast(this.errText(e), true); }
     },
     sshListensOn(name) {
@@ -383,7 +379,7 @@ function izzyApp() {
     async toggleSshListen(name) {
       const cur = this.settings.ssh_listen || [];
       const next = cur.includes(name) ? cur.filter(n => n !== name) : [...cur, name];
-      try { this.settings = await api.patchSettings({ ssh_listen: next }); }
+      try { this.settings = await api.patchSettings({ ssh_listen: next }); await this.loadRules(); }
       catch (e) { this.toast(this.errText(e), true); }
     },
     async saveTimeout() {

@@ -29,7 +29,7 @@ def test_nft_golden_default_tree():
         "\t\ttype filter hook input priority 0; policy accept;\n"
         '\t\tiif "lo" accept\n'
         "\t\tct state established,related accept\n"
-        '\t\tiifname "eth1" meta nfproto ipv4 counter accept comment "r-0005"  # Management (LAN to firewall)\n'
+        '\t\tiifname "eth1" meta nfproto ipv4 tcp dport 80 counter accept comment "r-0005"  # Anti-Lockout HTTP Rule (LAN to Firewall)\n'
         '\t\tiifname "eth0" meta nfproto ipv4 meta l4proto icmp counter accept comment "r-0006"  # Allow ping to firewall\n'
         '\t\tiifname "eth0" meta nfproto ipv4 udp dport 68 counter accept comment "r-0007"  # DHCP client\n'
         '\t\tcounter drop comment "r-0099"  # Default Deny\n'

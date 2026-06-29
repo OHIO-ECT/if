@@ -41,6 +41,8 @@ def desired_auto_rules(interfaces, settings, dhcp) -> list[dict]:
     for s in dhcp:
         if s.enabled:
             scopes_by_iface.setdefault(s.interface, []).append(s)
+    # sshd: which interfaces it listens on (empty ssh_listen = all interfaces).
+    ssh_listen = settings.ssh_listen_names()
 
     specs: list[dict] = []
     for i in interfaces:
@@ -73,6 +75,10 @@ def desired_auto_rules(interfaces, settings, dhcp) -> list[dict]:
         # there. tcp_udp covers both transports; family follows the protocol scope.
         if scopes or serves_ra:
             specs.append(_spec(name, "both" if ipv6_on else "ipv4", "tcp_udp", "53", "DNS server"))
+        # SSH server: accept tcp/22 on each interface sshd listens on (empty ssh_listen
+        # = all interfaces).
+        if settings.ssh_enabled and (not ssh_listen or name in ssh_listen):
+            specs.append(_spec(name, "both" if ipv6_on else "ipv4", "tcp", "22", "SSH server"))
     return specs
 
 

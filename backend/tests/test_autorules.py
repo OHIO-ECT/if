@@ -58,6 +58,26 @@ def test_ipv6_makes_dns_server_rule_both_family(tmp_path):
     assert dns and all(r.family == "both" for r in dns)
 
 
+def test_ssh_creates_server_rule_on_listen_interfaces(tmp_path):
+    s = _store(tmp_path)
+    st = s.load_settings(); st.ssh_enabled = True; st.ssh_listen = "LAN"; s.save_settings(st)
+    sync_auto_rules(s)
+    ssh = [r for r in _auto(s) if r.protocol == "tcp" and r.dest_port == "22"]
+    assert ssh and all(r.interface == "LAN" for r in ssh)
+    # disabling SSH removes them
+    st = s.load_settings(); st.ssh_enabled = False; s.save_settings(st)
+    sync_auto_rules(s)
+    assert not [r for r in _auto(s) if r.protocol == "tcp" and r.dest_port == "22"]
+
+
+def test_ssh_listen_empty_covers_every_interface(tmp_path):
+    s = _store(tmp_path)
+    st = s.load_settings(); st.ssh_enabled = True; st.ssh_listen = ""; s.save_settings(st)
+    sync_auto_rules(s)
+    ssh_ifaces = {r.interface for r in _auto(s) if r.protocol == "tcp" and r.dest_port == "22"}
+    assert ssh_ifaces == {i.name for i in s.load_interfaces() if i.enabled}
+
+
 def test_static_wan_drops_dhcp_client(tmp_path):
     s = _store(tmp_path)
     _set_iface(s, "WAN", ipv4_address="203.0.113.2/24")

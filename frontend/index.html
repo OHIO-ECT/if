@@ -125,32 +125,7 @@
               <button class="btn sm primary" @click="openAdd()">+ Add rule</button>
             </div>
 
-            <!-- Return-traffic / required rules, tucked behind a pulldown -->
-            <div x-show="tuckedRules.length" style="margin-bottom:10px">
-              <button class="btn sm ghost" @click="showReturnRules=!showReturnRules">
-                <span x-text="showReturnRules ? '▾' : '▸'"></span>
-                Return-traffic rules (<span x-text="tuckedRules.length"></span>)
-              </button>
-              <table class="rules spread" x-show="showReturnRules" x-cloak style="margin-top:8px">
-                <tbody>
-                  <template x-for="r in tuckedRules" :key="r.id">
-                    <tr :class="{disabled: !r.enabled}">
-                      <td class="mono" x-text="r.id"></td>
-                      <td x-text="r.interface"></td>
-                      <td>
-                        <span x-text="r.description || matchSummary(r)"></span>
-                        <span class="mono" style="color:var(--muted);font-size:11px" x-text="matchSummary(r)"></span>
-                      </td>
-                      <td><button class="pill" :class="r.enabled?'on':'off'" @click="toggleEnabled(r)" x-text="r.enabled?'on':'off'"></button></td>
-                      <td><span class="mono" style="color:var(--muted);font-size:11px" title="Return-traffic rules keep replies flowing (so the LAN keeps internet access). You can disable one, but not delete it.">required</span></td>
-                    </tr>
-                  </template>
-                </tbody>
-              </table>
-              <p class="section-sub" x-show="showReturnRules" x-cloak style="margin:6px 0 0;font-size:11px">Hidden from the main list because they are required plumbing (replies to connections the inside started). You can disable one, but not delete it.</p>
-            </div>
-
-            <!-- Auto-generated rules (from interface / protocol config), tucked behind a pulldown -->
+            <!-- Auto-generated + return-traffic rules (system-managed), tucked behind one pulldown -->
             <div x-show="autoRules.length" style="margin-bottom:10px">
               <button class="btn sm ghost" @click="showAutoRules=!showAutoRules">
                 <span x-text="showAutoRules ? '▾' : '▸'"></span>
@@ -167,12 +142,14 @@
                         <span class="mono" style="color:var(--muted);font-size:11px" x-text="matchSummary(r)"></span>
                       </td>
                       <td><button class="pill" :class="r.enabled?'on':'off'" @click="toggleEnabled(r)" x-text="r.enabled?'on':'off'"></button></td>
-                      <td><span class="mono" style="color:var(--muted);font-size:11px" title="Auto-generated from the interface / protocol configuration (DHCP, SLAAC, or DHCPv6 client). You can disable one, but not delete it; it returns when the config needs it.">auto</span></td>
+                      <td><span class="mono" style="color:var(--muted);font-size:11px"
+                            :title="r.auto ? 'Auto-generated from the interface / protocol configuration (DHCP / SLAAC / DHCPv6 client, or DHCP / DNS / DHCPv6 / SSH server). You can disable one, but not delete it; it returns when the config needs it.' : 'Return-traffic (established/related): keeps replies flowing so the inside keeps its connections. You can disable it, but not delete it.'"
+                            x-text="r.auto ? 'auto' : 'return'"></span></td>
                     </tr>
                   </template>
                 </tbody>
               </table>
-              <p class="section-sub" x-show="showAutoRules" x-cloak style="margin:6px 0 0;font-size:11px">Built automatically so the firewall can act as a DHCP / SLAAC / DHCPv6 client. Disable to experiment; they reappear when an interface needs them.</p>
+              <p class="section-sub" x-show="showAutoRules" x-cloak style="margin:6px 0 0;font-size:11px">System-managed rules, hidden from the main list: <strong>auto</strong> rules the firewall builds from interface / protocol config (DHCP / SLAAC / DHCPv6 client + DHCP / DNS / DHCPv6 / SSH server) and <strong>return</strong>-traffic (established/related) rules. Disable to experiment; you cannot delete them.</p>
             </div>
 
             <table class="rules spread">

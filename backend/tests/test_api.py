@@ -27,7 +27,7 @@ def test_auth_required(client):
 def test_default_rules(client):
     ids = [r["id"] for r in client.get("/api/v1/rules", headers=AUTH).json()]
     # WAN return-traffic (r-0003) + WAN/LAN Allow All (r-0001 disabled, r-0002) +
-    # to-firewall management/icmp/dhcp (r-0005/6/7) + locked Default Deny (r-0099).
+    # to-firewall anti-lockout HTTP/icmp/dhcp (r-0005/6/7) + locked Default Deny (r-0099).
     assert ids == ["r-0003", "r-0001", "r-0002", "r-0005", "r-0006", "r-0007", "r-0099"]
 
 
