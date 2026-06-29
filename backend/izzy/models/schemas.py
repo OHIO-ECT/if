@@ -248,15 +248,20 @@ class Interface(CsvModel):
 class DhcpScope(CsvModel):
     CSV_COLUMNS = [
         "interface", "range_start", "range_end", "lease_time",
-        "gateway", "dns", "enabled", "description",
+        "gateway", "dns", "ipv6_range_start", "ipv6_range_end", "enabled", "description",
     ]
 
     interface: str
-    range_start: str
-    range_end: str
+    # The IPv4 pool is optional so a scope can be IPv6-only; a scope must carry at
+    # least one family's range (checked below).
+    range_start: str = ""
+    range_end: str = ""
     lease_time: str = "12h"
     gateway: str = ""
     dns: str = ""
+    # Stateful DHCPv6 pool (handed out when IPv6 mode is on). Empty = no DHCPv6.
+    ipv6_range_start: str = ""
+    ipv6_range_end: str = ""
     enabled: bool = True
     description: str = ""
 
@@ -265,10 +270,34 @@ class DhcpScope(CsvModel):
     def _check_ip(cls, v: str) -> str:
         if v:
             try:
-                ipaddress.ip_address(v)
+                addr = ipaddress.ip_address(v)
             except ValueError:
                 raise ValueError(f"expected a bare IPv4 address (got {v!r}).")
+            if addr.version != 4:
+                raise ValueError(f"expected a bare IPv4 address, not IPv6 (got {v!r}).")
         return v
+
+    @field_validator("ipv6_range_start", "ipv6_range_end")
+    @classmethod
+    def _check_ipv6(cls, v: str) -> str:
+        if v:
+            try:
+                addr = ipaddress.ip_address(v)
+            except ValueError:
+                raise ValueError(f"expected a bare IPv6 address (got {v!r}).")
+            if addr.version != 6:
+                raise ValueError(f"expected a bare IPv6 address, not IPv4 (got {v!r}).")
+        return v
+
+    @model_validator(mode="after")
+    def _check_ranges(self) -> "DhcpScope":
+        if bool(self.range_start) != bool(self.range_end):
+            raise ValueError("an IPv4 DHCP range needs both a start and an end address.")
+        if bool(self.ipv6_range_start) != bool(self.ipv6_range_end):
+            raise ValueError("an IPv6 DHCP range needs both a start and an end address.")
+        if not (self.range_start or self.ipv6_range_start):
+            raise ValueError("a DHCP scope needs at least an IPv4 or an IPv6 range.")
+        return self
 
     @field_validator("dns")
     @classmethod
@@ -415,7 +444,13 @@ class Settings(BaseModel):
 
     model_config = ConfigDict(extra="ignore")
 
-    ipv6_enabled: bool = False
+    # Protocol focus for the whole UI: 'ipv4' = IPv4 only, 'both' = dual-stack,
+    # 'ipv6' = IPv6 only. A teaching aid so students see one protocol at a time.
+    # ipv6_enabled / ipv4_enabled below are derived from this and still gate
+    # rendering (so the old ipv6_enabled semantics are preserved: v6 renders only
+    # in 'both'/'ipv6'). IPv6-only mode hides the IPv4 UI but does NOT tear down
+    # IPv4 rendering (management/anti-lockout rules are IPv4).
+    protocol_mode: Literal["ipv4", "both", "ipv6"] = "ipv4"
     nat_enabled: bool = True
     # SSH server (sshd) on the box. Off by default: a firewall appliance should not
     # expose SSH unless the admin deliberately turns it on.
@@ -426,13 +461,39 @@ class Settings(BaseModel):
     commit_confirm_timeout: int = 120
     extras: dict[str, str] = {}
 
+    @model_validator(mode="before")
+    @classmethod
+    def _accept_ipv6_enabled(cls, data):
+        # Back-compat: callers (and the pre-protocol_mode settings.csv) may pass
+        # ipv6_enabled instead of protocol_mode. Map True -> 'both', False -> 'ipv4'
+        # unless an explicit protocol_mode is given.
+        if isinstance(data, dict) and "protocol_mode" not in data and "ipv6_enabled" in data:
+            v = data["ipv6_enabled"]
+            on = v if isinstance(v, bool) else str(v).strip().lower() in ("true", "1", "yes")
+            data = {**data, "protocol_mode": "both" if on else "ipv4"}
+        return data
+
+    @property
+    def ipv6_enabled(self) -> bool:
+        return self.protocol_mode in ("both", "ipv6")
+
+    @property
+    def ipv4_enabled(self) -> bool:
+        return self.protocol_mode in ("both", "ipv4")
+
     @classmethod
     def from_rows(cls, rows: list[dict[str, str]]) -> "Settings":
         kv = {r["key"]: r["value"] for r in rows}
-        known = {"ipv6_enabled", "nat_enabled", "ssh_enabled", "ssh_listen", "commit_confirm_timeout"}
+        known = {"protocol_mode", "ipv6_enabled", "nat_enabled", "ssh_enabled",
+                 "ssh_listen", "commit_confirm_timeout"}
         extras = {k: v for k, v in kv.items() if k not in known}
+        if "protocol_mode" in kv:
+            mode = kv["protocol_mode"]
+        else:  # migrate the old ipv6_enabled bool
+            on = kv.get("ipv6_enabled", "false").strip().lower() in ("true", "1", "yes")
+            mode = "both" if on else "ipv4"
         return cls(
-            ipv6_enabled=kv.get("ipv6_enabled", "false"),
+            protocol_mode=mode,
             nat_enabled=kv.get("nat_enabled", "true"),
             ssh_enabled=kv.get("ssh_enabled", "false"),
             ssh_listen=kv.get("ssh_listen", ""),
@@ -442,7 +503,7 @@ class Settings(BaseModel):
 
     def to_rows(self) -> list[dict[str, str]]:
         rows = [
-            {"key": "ipv6_enabled", "value": "true" if self.ipv6_enabled else "false"},
+            {"key": "protocol_mode", "value": self.protocol_mode},
             {"key": "nat_enabled", "value": "true" if self.nat_enabled else "false"},
             {"key": "ssh_enabled", "value": "true" if self.ssh_enabled else "false"},
             {"key": "ssh_listen", "value": self.ssh_listen},

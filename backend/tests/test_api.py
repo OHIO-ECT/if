@@ -93,6 +93,22 @@ def test_ipv6_gate(client):
     assert r.status_code == 201
 
 
+def test_protocol_mode(client):
+    s = client.get("/api/v1/settings", headers=AUTH).json()
+    assert s["protocol_mode"] == "ipv4"
+    assert s["ipv4_enabled"] is True and s["ipv6_enabled"] is False
+    # switch to IPv6-only
+    body = client.patch("/api/v1/settings", headers=AUTH, json={"protocol_mode": "ipv6"}).json()
+    assert body["protocol_mode"] == "ipv6"
+    assert body["ipv4_enabled"] is False and body["ipv6_enabled"] is True
+    # back-compat: the ipv6_enabled alias maps to 'both'
+    assert client.patch("/api/v1/settings", headers=AUTH,
+                        json={"ipv6_enabled": True}).json()["protocol_mode"] == "both"
+    # an invalid mode is rejected
+    assert client.patch("/api/v1/settings", headers=AUTH,
+                        json={"protocol_mode": "nope"}).status_code == 422
+
+
 def test_ssh_settings_roundtrip(client):
     # defaults: off, listen on all (empty list)
     s = client.get("/api/v1/settings", headers=AUTH).json()
@@ -112,6 +128,37 @@ def test_ssh_settings_roundtrip(client):
 def test_export_is_zip(client):
     z = client.get("/api/v1/config/export", headers=AUTH)
     assert z.status_code == 200 and z.content[:2] == b"PK"
+
+
+def test_routes_table_has_family(client):
+    body = client.get("/api/v1/system/routes", headers=AUTH).json()
+    assert "available" in body and isinstance(body["entries"], list)
+    for e in body["entries"]:
+        assert e["family"] in ("ipv4", "ipv6")  # every entry is tagged for the v4/v6 filter
+
+
+def test_routes_sorted_by_protocol_then_specificity(client):
+    entries = client.get("/api/v1/system/routes", headers=AUTH).json()["entries"]
+
+    def plen(e):
+        d = e["destination"]
+        if d in ("", "default"):
+            return 0
+        if "/" in d:
+            return int(d.split("/", 1)[1])
+        return 128 if e["family"] == "ipv6" else 32
+
+    # all IPv4 routes precede any IPv6 route
+    seen_v6 = False
+    for e in entries:
+        if e["family"] == "ipv6":
+            seen_v6 = True
+        else:
+            assert not seen_v6, "an IPv4 route appeared after an IPv6 route"
+    # within each family, most specific first (non-increasing prefix length)
+    for fam in ("ipv4", "ipv6"):
+        plens = [plen(e) for e in entries if e["family"] == fam]
+        assert plens == sorted(plens, reverse=True)
 
 
 def test_interface_addrs_shape(client):

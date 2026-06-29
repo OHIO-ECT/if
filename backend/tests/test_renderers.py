@@ -1,7 +1,7 @@
 """Golden-file tests for the pure renderers."""
 
 from izzy import config
-from izzy.models import DhcpScope, Interface, NatMasq, PortForward, Route, Rule, Settings
+from izzy.models import DhcpScope, DnsEntry, Interface, NatMasq, PortForward, Route, Rule, Settings
 from izzy.renderers import render_dnsmasq, render_networkmanager, render_nft, render_sshd
 from izzy.store import CsvStore
 
@@ -153,6 +153,32 @@ def test_dnsmasq_ipv6_ra_slaac():
     # No RA on a slaac/dhcp client (it has no prefix of its own to advertise).
     client = [Interface(name="WAN", device="eth0", ipv6_address="slaac", ipv6_ra=True)]
     assert "constructor" not in render_dnsmasq([], [], client, Settings(ipv6_enabled=True))
+
+
+def test_dnsmasq_dhcpv6_pool():
+    ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24",
+                        ipv6_address="2001:db8::1/64")]
+    scope = DhcpScope(interface="LAN", range_start="10.0.0.100", range_end="10.0.0.200",
+                      ipv6_range_start="2001:db8::100", ipv6_range_end="2001:db8::200")
+    on = render_dnsmasq([scope], [], ifaces, Settings(ipv6_enabled=True))
+    assert "dhcp-range=set:lan0,10.0.0.100,10.0.0.200,12h" in on   # v4 pool still there
+    assert "dhcp-range=2001:db8::100,2001:db8::200,12h" in on       # stateful DHCPv6 pool
+    assert "enable-ra" in on                                        # DHCPv6 relies on RA
+    # IPv6 off -> no v6 pool, no enable-ra.
+    off = render_dnsmasq([scope], [], ifaces, Settings(ipv6_enabled=False))
+    assert "2001:db8::100" not in off
+    assert "enable-ra" not in off
+
+
+def test_dnsmasq_ipv6_dns():
+    ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.1/24")]
+    dns = [
+        DnsEntry(type="upstream", address="2001:4860:4860::8888"),
+        DnsEntry(type="host", name="six.lab", address="2001:db8::5"),
+    ]
+    out = render_dnsmasq([], dns, ifaces, Settings(ipv6_enabled=True))
+    assert "server=2001:4860:4860::8888" in out          # IPv6 upstream
+    assert "address=/six.lab/2001:db8::5" in out          # AAAA host record
 
 
 def test_dnsmasq_multi_dns():

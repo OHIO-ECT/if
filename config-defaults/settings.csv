@@ -1,5 +1,5 @@
 key,value
-ipv6_enabled,false
+protocol_mode,ipv4
 nat_enabled,true
 ssh_enabled,false
 ssh_listen,

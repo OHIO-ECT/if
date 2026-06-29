@@ -85,38 +85,67 @@ def conntrack() -> dict:
 
 @router.get("/routes")
 def routes() -> dict:
-    """The live kernel routing table - the routes actually in play.
+    """The live kernel routing table - the routes actually in play, BOTH families.
 
     Read-only, distinct from the Routing page editor (which only manages user static
     routes in routes.csv). Surfaces the default route (from the WAN interface gateway),
     the kernel connected routes (auto-created from interface IPs), and any static
-    routes - each tagged with a `kind` and its logical interface name.
+    routes - each tagged with a `kind`, its `family` (ipv4/ipv6), and its logical
+    interface name. Loopback routes are dropped as noise; the UI shows v4/v6 per the
+    protocol focus.
     """
-    rc, out, _ = _run(["ip", "-json", "route", "show"])
-    if rc != 0:
-        return {"available": False, "entries": []}
-    try:
-        raw = json.loads(out)
-    except json.JSONDecodeError:
-        return {"available": False, "entries": []}
     dev_to_name = {i.device: i.name for i in CsvStore().load_interfaces() if i.device}
-    entries = []
-    for r in raw:
-        dst = r.get("dst", "")
-        gw = r.get("gateway")
-        dev = r.get("dev", "")
-        kind = "default" if dst == "default" else ("connected" if not gw else "static")
-        entries.append({
-            "destination": dst or "default",
-            "gateway": gw or "",
-            "device": dev,
-            "interface": dev_to_name.get(dev, ""),
-            "source": r.get("prefsrc", ""),
-            "protocol": r.get("protocol", ""),
-            "metric": r.get("metric", ""),
-            "kind": kind,
-        })
-    return {"available": True, "entries": entries}
+
+    def _prefixlen(dst: str, family: str) -> int:
+        # Prefix length for sorting (most specific first). 'default' / no mask host
+        # routes: default = 0, a bare host = full length (32 / 128).
+        if dst in ("", "default"):
+            return 0
+        if "/" in dst:
+            try:
+                return int(dst.split("/", 1)[1])
+            except ValueError:
+                return 0
+        return 128 if family == "ipv6" else 32
+
+    def _collect(extra: list[str], family: str):
+        rc, out, _ = _run(["ip", "-json", *extra, "route", "show"])
+        if rc != 0:
+            return None
+        try:
+            raw = json.loads(out)
+        except json.JSONDecodeError:
+            return None
+        rows = []
+        for r in raw:
+            dev = r.get("dev", "")
+            if dev == "lo":  # loopback routes are noise (the v4 table omits them too)
+                continue
+            dst = r.get("dst", "")
+            gw = r.get("gateway")
+            kind = "default" if dst == "default" else ("connected" if not gw else "static")
+            rows.append({
+                "destination": dst or "default",
+                "gateway": gw or "",
+                "device": dev,
+                "interface": dev_to_name.get(dev, ""),
+                "source": r.get("prefsrc", ""),
+                "protocol": r.get("protocol", ""),
+                "metric": r.get("metric", ""),
+                "kind": kind,
+                "family": family,
+            })
+        # Most specific (longest prefix) first, down to the default route; stable so
+        # same-prefix routes keep the kernel's order.
+        rows.sort(key=lambda e: -_prefixlen(e["destination"], family))
+        return rows
+
+    # IPv4 block first, then IPv6 (the order the UI reads top to bottom).
+    v4 = _collect([], "ipv4")
+    v6 = _collect(["-6"], "ipv6")
+    if v4 is None and v6 is None:
+        return {"available": False, "entries": []}
+    return {"available": True, "entries": (v4 or []) + (v6 or [])}
 
 
 @router.get("/interface-addrs")

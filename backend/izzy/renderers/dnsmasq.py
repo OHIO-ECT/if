@@ -45,6 +45,8 @@ def render_dnsmasq(
         lines.append("")
 
     # --- DHCP ----------------------------------------------------------------
+    ipv6_on = settings.ipv6_enabled if settings else False
+    dhcpv6_used = False
     served: list[str] = []
     scope_lines: list[str] = []
     for idx, scope in enumerate(s for s in dhcp if s.enabled):
@@ -53,20 +55,27 @@ def render_dnsmasq(
         if device not in served:
             served.append(device)
         scope_lines.append(f"# DHCP scope: {scope.interface} ({scope.description})")
-        scope_lines.append(
-            f"dhcp-range=set:{tag},{scope.range_start},{scope.range_end},{scope.lease_time}"
-        )
-        if scope.gateway:
-            scope_lines.append(f"dhcp-option=tag:{tag},option:router,{scope.gateway}")
-        if scope.dns:
-            scope_lines.append(f"dhcp-option=tag:{tag},option:dns-server,{scope.dns}")
+        if scope.range_start and scope.range_end:
+            scope_lines.append(
+                f"dhcp-range=set:{tag},{scope.range_start},{scope.range_end},{scope.lease_time}"
+            )
+            if scope.gateway:
+                scope_lines.append(f"dhcp-option=tag:{tag},option:router,{scope.gateway}")
+            if scope.dns:
+                scope_lines.append(f"dhcp-option=tag:{tag},option:dns-server,{scope.dns}")
+        # Stateful DHCPv6 pool (only when IPv6 mode is on). dnsmasq detects the v6
+        # family from the address and sets the RA managed flag for this range.
+        if ipv6_on and scope.ipv6_range_start and scope.ipv6_range_end:
+            dhcpv6_used = True
+            scope_lines.append(
+                f"dhcp-range={scope.ipv6_range_start},{scope.ipv6_range_end},{scope.lease_time}"
+            )
         scope_lines.append("")
 
     # --- IPv6 Router Advertisements (SLAAC) ----------------------------------
     # For each RA-enabled interface with a STATIC v6 prefix (a slaac/dhcp client
     # has no prefix of its own to hand out), dnsmasq sends RAs and tells clients
     # to SLAAC from that prefix (constructor) with no DHCPv6 (ra-only).
-    ipv6_on = settings.ipv6_enabled if settings else False
     ra_lines: list[str] = []
     if ipv6_on:
         for iface in interfaces:
@@ -81,8 +90,9 @@ def render_dnsmasq(
             ra_lines.append(f"dhcp-range=::,constructor:{iface.device},ra-only")
             ra_lines.append("")
 
-    # enable-ra is global; emit it once before the interface list when any RA range exists.
-    if ra_lines:
+    # enable-ra is global; emit once when any RA prefix OR stateful DHCPv6 pool exists
+    # (stateful DHCPv6 still relies on RA to flag clients to request an address).
+    if ra_lines or dhcpv6_used:
         lines.append("enable-ra")
         lines.append("")
     for device in served:

@@ -14,7 +14,7 @@ function izzyApp() {
     rules: [],
     counters: {},
     interfaces: [],
-    settings: { ipv6_enabled: false, nat_enabled: true, ssh_enabled: false, ssh_listen: [], commit_confirm_timeout: 120 },
+    settings: { protocol_mode: 'ipv4', ipv4_enabled: true, ipv6_enabled: false, nat_enabled: true, ssh_enabled: false, ssh_listen: [], commit_confirm_timeout: 120 },
     activeIface: "WAN",
     showReturnRules: false,
 
@@ -48,6 +48,7 @@ function izzyApp() {
     convX: 240,
     convY: 76,
     effectiveRoutes: [],
+    showEffective: true,  // Effective-routes table is collapsible (starts open)
     editing: null,
     form: {},
     formError: "",
@@ -246,7 +247,9 @@ function izzyApp() {
       this.editing = null;
       this.formError = "";
       this.form = {
-        interface: iface, direction: "through", family: "ipv4", action: "accept",
+        // In IPv6-only mode default a new rule to ipv6; otherwise ipv4.
+        interface: iface, direction: "through",
+        family: this.settings.protocol_mode === "ipv6" ? "ipv6" : "ipv4", action: "accept",
         source: "", destination: "", protocol: "", dest_port: "",
         state: "", enabled: true, log: false, description: "",
       };
@@ -347,8 +350,16 @@ function izzyApp() {
     },
 
     // ---- settings ----
-    async setIpv6(val) {
-      try { this.settings = await api.patchSettings({ ipv6_enabled: val }); await this.loadRules(); }
+    // Protocol focus: 'ipv4' (only) / 'both' / 'ipv6' (only). Drives which
+    // protocol's settings the whole UI shows; reload rules in case any were
+    // rejected by the backend's IPv6 gate when leaving an IPv6 mode.
+    async setProtocolMode(mode) {
+      try {
+        this.settings = await api.patchSettings({ protocol_mode: mode });
+        await this.loadRules();
+        // NAT is IPv4-only; if it just got hidden, fall back to Rules.
+        if (!this.settings.ipv4_enabled && this.view === "nat") this.view = "rules";
+      }
       catch (e) { this.toast(this.errText(e), true); }
     },
     async setNat(val) {
@@ -524,6 +535,12 @@ function izzyApp() {
     async loadEffectiveRoutes() {
       try { this.effectiveRoutes = (await api.routesTable()).entries || []; }
       catch (e) { this.effectiveRoutes = []; }
+    },
+    // Live routes filtered by the protocol focus: IPv6 routes only when IPv6 is in
+    // scope, IPv4 routes only when IPv4 is in scope (an entry with no family is v4).
+    visibleRoutes() {
+      return this.effectiveRoutes.filter(r =>
+        r.family === 'ipv6' ? this.settings.ipv6_enabled : this.settings.ipv4_enabled);
     },
 
     setView(v) {

@@ -1,8 +1,8 @@
-"""Global settings (key/value): ipv6_enabled, nat_enabled, ssh, commit-confirm timeout."""
+"""Global settings (key/value): protocol_mode, nat_enabled, ssh, commit-confirm timeout."""
 
 from __future__ import annotations
 
-from typing import List, Optional
+from typing import List, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
@@ -14,6 +14,9 @@ router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(
 
 
 class SettingsUpdate(BaseModel):
+    # Protocol focus: 'ipv4' | 'both' | 'ipv6'. ipv6_enabled is still accepted for
+    # back-compat (true -> 'both', false -> 'ipv4').
+    protocol_mode: Optional[Literal["ipv4", "both", "ipv6"]] = None
     ipv6_enabled: Optional[bool] = None
     nat_enabled: Optional[bool] = None
     ssh_enabled: Optional[bool] = None
@@ -24,6 +27,8 @@ class SettingsUpdate(BaseModel):
 
 def _view(s) -> dict:
     return {
+        "protocol_mode": s.protocol_mode,
+        "ipv4_enabled": s.ipv4_enabled,
         "ipv6_enabled": s.ipv6_enabled,
         "nat_enabled": s.nat_enabled,
         "ssh_enabled": s.ssh_enabled,
@@ -42,8 +47,10 @@ def get_settings() -> dict:
 def update_settings(body: SettingsUpdate) -> dict:
     store = CsvStore()
     s = store.load_settings()
-    if body.ipv6_enabled is not None:
-        s.ipv6_enabled = body.ipv6_enabled
+    if body.protocol_mode is not None:
+        s.protocol_mode = body.protocol_mode
+    elif body.ipv6_enabled is not None:  # back-compat alias
+        s.protocol_mode = "both" if body.ipv6_enabled else "ipv4"
     if body.nat_enabled is not None:
         s.nat_enabled = body.nat_enabled
     if body.ssh_enabled is not None:

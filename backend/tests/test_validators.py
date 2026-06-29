@@ -81,6 +81,23 @@ def test_route_same_family_accepted():
     Route(destination="2001:db8::/48", gateway="2001:db8::ff")  # both v6
 
 
+def test_dhcp_scope_needs_a_range():
+    from izzy.models import DhcpScope
+    with pytest.raises(ValueError, match="at least an IPv4 or an IPv6 range"):
+        DhcpScope(interface="LAN")
+
+
+def test_dhcp_ipv6_only_scope_ok():
+    from izzy.models import DhcpScope
+    DhcpScope(interface="LAN", ipv6_range_start="2001:db8::100", ipv6_range_end="2001:db8::200")
+
+
+def test_dhcp_partial_range_rejected():
+    from izzy.models import DhcpScope
+    with pytest.raises(ValueError, match="both a start and an end"):
+        DhcpScope(interface="LAN", range_start="10.0.0.100")
+
+
 def test_both_family_rejects_address():
     with pytest.raises(ValueError, match="single-family address"):
         Rule(id="r-1", interface="LAN", family="both", action="accept", source="10.0.0.0/24")

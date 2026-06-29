@@ -1,2 +1,2 @@
-interface,range_start,range_end,lease_time,gateway,dns,enabled,description
-LAN,10.0.0.100,10.0.0.200,12h,10.0.0.254,10.0.0.254,true,LAN Pool
+interface,range_start,range_end,lease_time,gateway,dns,ipv6_range_start,ipv6_range_end,enabled,description
+LAN,10.0.0.100,10.0.0.200,12h,10.0.0.254,10.0.0.254,,,true,LAN Pool

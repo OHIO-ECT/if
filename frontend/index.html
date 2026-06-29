@@ -87,7 +87,7 @@
           <span>Rules</span><span class="ic">🛡️</span>
         </button>
         <div class="heading">Network</div>
-        <button class="navcard" :class="{active: view==='nat'}" @click="setView('nat')">
+        <button class="navcard" x-show="settings.ipv4_enabled" :class="{active: view==='nat'}" @click="setView('nat')">
           <span>NAT</span><span class="ic">🔀</span>
         </button>
         <button class="navcard" :class="{active: view==='dhcp'}" @click="setView('dhcp')">
@@ -267,7 +267,7 @@
           <h2 class="section-title">Interfaces</h2>
           <p class="section-sub">Logical name → kernel device. Everything else references the logical name.</p>
           <table class="rules">
-            <thead><tr><th>Enabled</th><th>Name</th><th>Device</th><th title="Turn the DHCP client on or off for this interface. On = the interface gets its IPv4 address automatically from an upstream DHCP server, and IPv4 and Gateway are grayed out. Off = enter a static address and gateway.">DHCP</th><th title="Static IPv4 host address for this interface (no mask), e.g. 10.0.0.254, with the prefix length chosen in the pull-down. To make the interface a DHCP client instead, turn on the DHCP toggle to the left.">IPv4</th><th>Gateway</th><th>Description</th><th></th></tr></thead>
+            <thead><tr><th>Enabled</th><th>Name</th><th>Device</th><th x-show="settings.ipv4_enabled" title="Turn the DHCP client on or off for this interface. On = the interface gets its IPv4 address automatically from an upstream DHCP server, and IPv4 and Gateway are grayed out. Off = enter a static address and gateway.">DHCP</th><th x-show="settings.ipv4_enabled" title="Static IPv4 host address for this interface (no mask), e.g. 10.0.0.254, with the prefix length chosen in the pull-down. To make the interface a DHCP client instead, turn on the DHCP toggle to the left.">IPv4</th><th x-show="settings.ipv4_enabled">Gateway</th><th>Description</th><th></th></tr></thead>
               <template x-for="(i,idx) in interfaces" :key="idx">
                 <tbody>
                 <tr :class="{ 'no-bottom': settings.ipv6_enabled }">
@@ -283,14 +283,14 @@
                       </template>
                     </select>
                   </td>
-                  <td><button class="pill" :class="isDhcp(i)?'on':'off'" @click="toggleDhcp(i)" x-text="isDhcp(i)?'on':'off'"></button></td>
-                  <td>
+                  <td x-show="settings.ipv4_enabled"><button class="pill" :class="isDhcp(i)?'on':'off'" @click="toggleDhcp(i)" x-text="isDhcp(i)?'on':'off'"></button></td>
+                  <td x-show="settings.ipv4_enabled">
                     <input :value="cidrIp(i,'ipv4_address')" @input="setCidrIp(i,'ipv4_address',$event.target.value)" size="16" class="mono" :disabled="isDhcp(i)" placeholder="10.0.0.254" title="Static IPv4 host address (no mask), e.g. 10.0.0.254. Pick the prefix length in the dropdown. For DHCP, turn on the DHCP toggle." />
                     <select class="mask" :value="cidrPrefix(i,'ipv4_address')" @change="setCidrPrefix(i,'ipv4_address',$event.target.value)" :disabled="isDhcp(i)">
                       <template x-for="p in prefixes" :key="p"><option :value="p" x-text="'/'+p"></option></template>
                     </select>
                   </td>
-                  <td><input x-model="i.ipv4_gateway" size="16" class="mono" :disabled="isDhcp(i)" placeholder="10.0.0.1" /></td>
+                  <td x-show="settings.ipv4_enabled"><input x-model="i.ipv4_gateway" size="16" class="mono" :disabled="isDhcp(i)" placeholder="10.0.0.1" /></td>
                   <td><input x-model="i.description" size="18" /></td>
                   <td><button class="btn sm danger" @click="removeRow('interfaces',idx)">✕</button></td>
                 </tr>
@@ -333,7 +333,7 @@
         </div>
 
         <!-- ===== NAT ===== -->
-        <div x-show="view==='nat'">
+        <div x-show="view==='nat' && settings.ipv4_enabled">
           <h2 class="section-title">NAT</h2>
           <p class="section-sub">Source NAT (masquerade) so inside clients reach the uplink, and destination NAT (port forwarding / redirection) to expose an internal service.</p>
 
@@ -408,7 +408,7 @@
           <h2 class="section-title">DHCP Pools</h2>
           <p class="section-sub">Rendered into dnsmasq. For multiple DNS servers, comma-separate them in the DNS field (e.g. 8.8.8.8,8.8.4.4).</p>
           <table class="rules">
-            <thead><tr><th>Enabled</th><th>Interface</th><th>Start</th><th>End</th><th>Lease</th><th>Gateway</th><th>DNS</th><th>Desc</th><th></th></tr></thead>
+            <thead><tr><th>Enabled</th><th>Interface</th><th x-show="settings.ipv4_enabled">Start</th><th x-show="settings.ipv4_enabled">End</th><th>Lease</th><th x-show="settings.ipv4_enabled">Gateway</th><th x-show="settings.ipv4_enabled">DNS</th><th x-show="settings.ipv6_enabled" title="Stateful DHCPv6 pool start, e.g. 2001:db8::100. Leave blank for SLAAC-only (set RA on the interface instead).">IPv6 start</th><th x-show="settings.ipv6_enabled" title="Stateful DHCPv6 pool end, e.g. 2001:db8::200.">IPv6 end</th><th>Desc</th><th></th></tr></thead>
             <tbody>
               <template x-for="(s,idx) in dhcp" :key="idx">
                 <tr>
@@ -418,11 +418,13 @@
                       <template x-for="i in interfaces" :key="i.name"><option :value="i.name" x-text="i.name"></option></template>
                     </select>
                   </td>
-                  <td><input x-model="s.range_start" size="16" class="mono" placeholder="10.0.0.100" /></td>
-                  <td><input x-model="s.range_end" size="16" class="mono" placeholder="10.0.0.200" /></td>
+                  <td x-show="settings.ipv4_enabled"><input x-model="s.range_start" size="16" class="mono" placeholder="10.0.0.100" /></td>
+                  <td x-show="settings.ipv4_enabled"><input x-model="s.range_end" size="16" class="mono" placeholder="10.0.0.200" /></td>
                   <td><input x-model="s.lease_time" size="5" placeholder="12h" title="Lease time = number + unit: s (seconds), m (minutes), h (hours), d (days), or 'infinite'. A bare number means seconds. Default 12h (12 hours)." /></td>
-                  <td><input x-model="s.gateway" size="16" class="mono" placeholder="10.0.0.254" /></td>
-                  <td><input x-model="s.dns" size="16" class="mono" placeholder="ip[,ip,...]" title="One or more DNS servers; comma-separate for multiple, e.g. 8.8.8.8,8.8.4.4" /></td>
+                  <td x-show="settings.ipv4_enabled"><input x-model="s.gateway" size="16" class="mono" placeholder="10.0.0.254" /></td>
+                  <td x-show="settings.ipv4_enabled"><input x-model="s.dns" size="16" class="mono" placeholder="ip[,ip,...]" title="One or more DNS servers; comma-separate for multiple, e.g. 8.8.8.8,8.8.4.4" /></td>
+                  <td x-show="settings.ipv6_enabled"><input x-model="s.ipv6_range_start" size="20" class="mono" placeholder="2001:db8::100" title="Stateful DHCPv6 pool start (blank = no DHCPv6 on this scope)." /></td>
+                  <td x-show="settings.ipv6_enabled"><input x-model="s.ipv6_range_end" size="20" class="mono" placeholder="2001:db8::200" title="Stateful DHCPv6 pool end." /></td>
                   <td><input x-model="s.description" size="10" /></td>
                   <td><button class="btn sm danger" @click="removeRow('dhcp',idx)">✕</button></td>
                 </tr>
@@ -430,7 +432,7 @@
             </tbody>
           </table>
           <div class="row" style="margin-top:10px">
-            <button class="btn" @click="addRow('dhcp',{interface:'LAN',range_start:'',range_end:'',lease_time:'12h',gateway:'',dns:'',enabled:true,description:''})">+ Row</button>
+            <button class="btn" @click="addRow('dhcp',{interface:'LAN',range_start:'',range_end:'',lease_time:'12h',gateway:'',dns:'',ipv6_range_start:'',ipv6_range_end:'',enabled:true,description:''})">+ Row</button>
             <button class="btn primary" @click="saveResource('dhcp')">Save</button>
           </div>
         </div>
@@ -438,7 +440,7 @@
         <!-- ===== DNS ===== -->
         <div x-show="view==='dns'">
           <h2 class="section-title">DNS</h2>
-          <p class="section-sub">Upstreams and static host records, rendered into dnsmasq.</p>
+          <p class="section-sub">Upstreams and static host records, rendered into dnsmasq.<span x-show="settings.ipv6_enabled"> An IPv6 address works in either: an IPv6 upstream, or a host record creates an AAAA record.</span></p>
           <table class="rules">
             <thead><tr><th>Enabled</th><th>Type</th><th>Name</th><th>Address</th><th>Description</th><th></th></tr></thead>
             <tbody>
@@ -467,17 +469,23 @@
           <h2 class="section-title">Routing</h2>
           <p class="section-sub">The live routing table actually in play, plus the static routes you add.</p>
 
-          <!-- Effective routes (live, read-only) -->
+          <!-- Effective routes (live, read-only) - collapsible -->
           <div class="zone" style="border-radius:10px;margin-bottom:18px">
             <div class="row" style="justify-content:space-between;margin-bottom:10px">
-              <strong>Effective routes (live)</strong>
-              <button class="btn sm" @click="loadEffectiveRoutes()">↻ Refresh</button>
+              <button class="btn sm ghost" @click="showEffective=!showEffective" title="Show or hide the live kernel routing table">
+                <span x-text="showEffective ? '▾' : '▸'"></span>
+                Effective routes (live)
+              </button>
+              <button class="btn sm" x-show="showEffective" @click="loadEffectiveRoutes()">↻ Refresh</button>
             </div>
-            <table class="rules spread">
-              <thead><tr><th>Kind</th><th>Destination</th><th>Gateway</th><th>Interface</th><th>Source</th><th>Proto</th><th>Metric</th></tr></thead>
+            <div x-show="showEffective" x-cloak>
+            <div style="overflow-x:auto">
+            <table class="rules">
+              <thead><tr><th x-show="settings.ipv6_enabled">Protocol</th><th>Kind</th><th>Destination</th><th>Gateway</th><th>Interface</th><th>Source</th><th>Proto</th><th>Metric</th></tr></thead>
               <tbody>
-                <template x-for="(r,idx) in effectiveRoutes" :key="idx">
+                <template x-for="(r,idx) in visibleRoutes()" :key="idx">
                   <tr>
+                    <td x-show="settings.ipv6_enabled" x-text="r.family === 'ipv6' ? 'IPv6' : 'IPv4'"></td>
                     <td><span class="route-kind" :class="'rk-'+r.kind" x-text="r.kind"></span></td>
                     <td class="mono" x-text="r.destination"></td>
                     <td class="mono" x-text="r.gateway || '-'"></td>
@@ -487,12 +495,14 @@
                     <td x-text="(r.metric === '' || r.metric === null) ? '-' : r.metric"></td>
                   </tr>
                 </template>
-                <template x-if="!effectiveRoutes.length">
-                  <tr><td colspan="7" style="color:var(--muted)">No routes reported (or the ip tool is unavailable).</td></tr>
+                <template x-if="!visibleRoutes().length">
+                  <tr><td colspan="8" style="color:var(--muted)">No routes reported (or the ip tool is unavailable).</td></tr>
                 </template>
               </tbody>
             </table>
+            </div>
             <p class="section-sub" style="margin:8px 0 0">Read-only. The <strong>default</strong> route comes from the WAN interface gateway (Interfaces page); <strong>connected</strong> routes are automatic from each interface IP. Only the static routes below are editable here.</p>
+            </div>
           </div>
 
           <!-- Static routes (editable) -->
@@ -550,8 +560,12 @@
 
           <div class="zone" style="border-radius:10px;margin-top:12px">
             <div class="kv">
-              <span><strong>IPv6 mode</strong><br><small style="color:var(--muted)">When off, IPv6 is blocked by the Default Deny and IPv6 rules are rejected.</small></span>
-              <button class="pill" :class="settings.ipv6_enabled?'on':'off'" @click="setIpv6(!settings.ipv6_enabled)" x-text="settings.ipv6_enabled?'enabled':'disabled'"></button>
+              <span><strong>Protocol</strong><br><small style="color:var(--muted)">Focus the whole UI on one protocol. <strong>IPv4 only</strong> hides every IPv6 setting; <strong>IPv6 only</strong> hides every IPv4 setting; <strong>IPv4 + IPv6</strong> shows both. IPv6 rules render only when IPv6 is in scope.</small></span>
+              <span class="row">
+                <button class="pill" :class="settings.protocol_mode==='ipv4'?'on':'off'" @click="setProtocolMode('ipv4')">IPv4 only</button>
+                <button class="pill" :class="settings.protocol_mode==='both'?'on':'off'" @click="setProtocolMode('both')">IPv4 + IPv6</button>
+                <button class="pill" :class="settings.protocol_mode==='ipv6'?'on':'off'" @click="setProtocolMode('ipv6')">IPv6 only</button>
+              </span>
               <span><strong>Commit-confirm timeout</strong><br><small style="color:var(--muted)">Seconds before an unconfirmed apply auto-reverts.</small></span>
               <span class="row"><input type="number" min="5" x-model="settings.commit_confirm_timeout" style="width:90px" /><button class="btn sm" @click="saveTimeout()">Save</button></span>
             </div>
