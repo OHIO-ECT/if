@@ -501,6 +501,44 @@ class NatMasq(CsvModel):
         return v
 
 
+class Nptv6(CsvModel):
+    """A stateless 1:1 IPv6 prefix translation (NPTv6, RFC 6296): an internal prefix is
+    rewritten to an external (globally routable) prefix on the way out the boundary
+    interface, and back on the way in, preserving the host bits. Rendered via nftables
+    `snat`/`dnat ip6 prefix` (NETMAP-style), so unlike NAT66 masquerade it is 1:1 and
+    address-transparent. The two prefixes must be the same length for a 1:1 map."""
+
+    CSV_COLUMNS = ["internal_prefix", "external_prefix", "interface", "enabled", "description"]
+
+    internal_prefix: str
+    external_prefix: str
+    interface: str = "WAN"
+    enabled: bool = True
+    description: str = ""
+
+    @field_validator("internal_prefix", "external_prefix")
+    @classmethod
+    def _check_prefix(cls, v: str) -> str:
+        try:
+            net = ipaddress.ip_network(v, strict=False)
+        except ValueError:
+            raise ValueError(f"NPTv6 prefix must be an IPv6 CIDR like fd00:1:2::/48 (got {v!r}).")
+        if net.version != 6:
+            raise ValueError(f"NPTv6 prefix must be IPv6, not IPv4 (got {v!r}). Use NAT for IPv4.")
+        return v
+
+    @model_validator(mode="after")
+    def _check_equal_length(self) -> "Nptv6":
+        il = ipaddress.ip_network(self.internal_prefix, strict=False).prefixlen
+        el = ipaddress.ip_network(self.external_prefix, strict=False).prefixlen
+        if il != el:
+            raise ValueError(
+                f"NPTv6 is a 1:1 map, so internal and external prefixes must be the same "
+                f"length (got /{il} and /{el})."
+            )
+        return self
+
+
 class User(CsvModel):
     CSV_COLUMNS = ["username", "password"]
 

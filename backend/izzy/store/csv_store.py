@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 from .. import config
-from ..models import DhcpScope, DnsEntry, Interface, NatMasq, PortForward, Route, Rule, Settings, User
+from ..models import DhcpScope, DnsEntry, Interface, NatMasq, Nptv6, PortForward, Route, Rule, Settings, User
 
 
 def _read_rows(path: Path) -> list[dict[str, str]]:
@@ -128,6 +128,13 @@ class CsvStore:
 
     def save_natmasq(self, items: list[NatMasq]) -> None:
         _atomic_write(self._p("natmasq.csv"), NatMasq.CSV_COLUMNS, [i.to_row() for i in items])
+
+    # --- nptv6 (stateless IPv6 prefix translation) --------------------------
+    def load_nptv6(self) -> list[Nptv6]:
+        return [Nptv6(**row) for row in _read_rows(self._p("nptv6.csv"))]
+
+    def save_nptv6(self, items: list[Nptv6]) -> None:
+        _atomic_write(self._p("nptv6.csv"), Nptv6.CSV_COLUMNS, [i.to_row() for i in items])
 
     # --- users --------------------------------------------------------------
     def load_users(self) -> list[User]:

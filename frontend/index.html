@@ -424,6 +424,35 @@
               <p class="section-sub" style="margin:8px 0 0">DNS64: IPv6-only clients are told to use the resolver above, which fabricates AAAA records for IPv4-only hosts through the NAT64 prefix - so the client gets a v6 address that Jool then translates to IPv4. A forward rule for the prefix is added automatically so the traffic survives the locked-down forward chain.</p>
             </div>
           </div>
+
+          <!-- NPTv6: stateless 1:1 IPv6 prefix translation (RFC 6296). IPv6 only. -->
+          <div class="zone" style="border-radius:10px;margin-top:18px" x-show="settings.ipv6_enabled" x-cloak>
+            <strong style="font-size:13px">NPTv6 (stateless 1:1 prefix translation)</strong>
+            <p class="section-sub" style="margin:2px 0 8px">Rewrite an internal IPv6 prefix to an external (globally routable) one on the boundary interface and back, preserving the host bits (RFC 6296). Unlike NAT66 masquerade this is 1:1 and stateless - the two prefixes must be the same length.</p>
+            <table class="rules spread">
+              <thead><tr><th>Enabled</th><th>Internal prefix</th><th>External prefix</th><th>Interface</th><th>Description</th><th></th></tr></thead>
+              <tbody>
+                <template x-for="(n,idx) in nptv6" :key="idx">
+                  <tr>
+                    <td><button class="pill" :class="n.enabled?'on':'off'" @click="n.enabled=!n.enabled" x-text="n.enabled?'on':'off'"></button></td>
+                    <td><input x-model="n.internal_prefix" size="20" class="mono" placeholder="fd00:1:2::/48" title="The inside IPv6 prefix (e.g. a ULA like fd00:1:2::/48)." /></td>
+                    <td><input x-model="n.external_prefix" size="20" class="mono" placeholder="2001:db8:a::/48" title="The outside, globally routable prefix of the SAME length. Host bits are preserved 1:1." /></td>
+                    <td>
+                      <select x-model="n.interface">
+                        <template x-for="i in interfaces" :key="i.name"><option :value="i.name" x-text="i.name"></option></template>
+                      </select>
+                    </td>
+                    <td><input x-model="n.description" size="24" /></td>
+                    <td><button class="btn sm danger" @click="removeRow('nptv6',idx)">✕</button></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+            <div class="row" style="margin-top:10px">
+              <button class="btn" @click="addRow('nptv6',{internal_prefix:'',external_prefix:'',interface:'WAN',enabled:true,description:''})">+ Row</button>
+              <button class="btn primary" @click="saveResource('nptv6')">Save</button>
+            </div>
+          </div>
         </div>
 
         <!-- ===== DHCP ===== -->

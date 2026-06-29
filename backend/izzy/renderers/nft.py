@@ -21,7 +21,7 @@ from __future__ import annotations
 import ipaddress
 
 from ..config import LOG_PREFIX, NFT_FAMILY, NFT_TABLE
-from ..models import Interface, NatMasq, PortForward, Rule, Settings
+from ..models import Interface, NatMasq, Nptv6, PortForward, Rule, Settings
 
 TAB = "\t"
 
@@ -108,10 +108,30 @@ def render_nft(
     settings: Settings | None = None,
     portforwards: list[PortForward] | None = None,
     natmasq: list[NatMasq] | None = None,
+    nptv6: list[Nptv6] | None = None,
 ) -> str:
     """Render the full ruleset. Only enabled rules are emitted, in CSV order."""
     dev_map = interface_device_map(interfaces)
     ipv6_on = settings.ipv6_enabled if settings else False
+    # NPTv6 (stateless 1:1 IPv6 prefix translation) renders only when IPv6 is in scope.
+    npts = [n for n in (nptv6 or []) if n.enabled] if ipv6_on else []
+
+    def _npt_snat(n: Nptv6) -> str:
+        dev = dev_map.get(n.interface, n.interface)
+        return (f'{TAB}{TAB}oifname "{dev}" ip6 saddr {n.internal_prefix} '
+                f'snat ip6 prefix to {n.external_prefix} comment "nptv6"')
+
+    def _npt_dnat(n: Nptv6) -> str:
+        dev = dev_map.get(n.interface, n.interface)
+        return (f'{TAB}{TAB}iifname "{dev}" ip6 daddr {n.external_prefix} '
+                f'dnat ip6 prefix to {n.internal_prefix} comment "nptv6"')
+
+    def _npt_forward(n: Nptv6) -> str:
+        # Inbound-initiated traffic, post-DNAT (daddr is now the internal prefix), must be
+        # let through the F4 locked-down forward chain - same idea as a port forward.
+        dev = dev_map.get(n.interface, n.interface)
+        return (f'{TAB}{TAB}iifname "{dev}" ip6 daddr {n.internal_prefix} '
+                f'counter accept comment "nptv6-fwd"')
     # IPv6 NAT only renders when IPv6 is in scope (otherwise a v6 forward/masquerade
     # would be inert); v4 always renders.
     pfs = [p for p in (portforwards or []) if p.enabled and (ipv6_on or not _is_v6_addr(p.internal_ip))]
@@ -174,6 +194,8 @@ def render_nft(
     nat64_on = bool(settings and settings.nat64_enabled and ipv6_on)
     if nat64_on:
         lines.append(f'{TAB}{TAB}ip6 daddr {settings.nat64_prefix} counter accept comment "nat64"')
+    for n in npts:
+        lines.append(_npt_forward(n))
     for rule in deny:
         lines.append(_emit(rule))
     lines.append(f"{TAB}}}")
@@ -192,15 +214,18 @@ def render_nft(
         lines.append(_emit(rule))
     lines.append(f"{TAB}}}")
 
-    # prerouting chain - destination NAT (port forwards / redirection). Only emitted
-    # when there are enabled forwards; the matching forward-accepts were injected above
-    # so the DNAT'd traffic survives the (F4) locked-down forward chain.
-    if pfs:
+    # prerouting chain - destination NAT (port forwards / redirection) plus the inbound
+    # half of NPTv6 (rewrite the external prefix back to the internal one). Only emitted
+    # when there is content; the matching forward-accepts were injected above so the
+    # rewritten traffic survives the (F4) locked-down forward chain.
+    if pfs or npts:
         lines.append("")
         lines.append(f"{TAB}chain prerouting {{")
         lines.append(f"{TAB}{TAB}type nat hook prerouting priority dstnat; policy accept;")
         for p in pfs:
             lines.append(_pf_dnat(p))
+        for n in npts:
+            lines.append(_npt_dnat(n))
         lines.append(f"{TAB}}}")
 
     # postrouting chain - source NAT (masquerade) for traffic leaving the WAN, so
@@ -225,11 +250,15 @@ def render_nft(
             nfproto, saddr, comment = ("ipv6", "ip6 saddr", "nat6") if v6 else ("ipv4", "ip saddr", "nat")
             masq_lines.append(f'{TAB}{TAB}meta nfproto {nfproto} oifname "{wan_dev}" {saddr} '
                               f'{m.network} counter masquerade comment "{comment}"')
-    if masq_lines:
+    # The outbound half of NPTv6 (rewrite the internal source prefix to the external one)
+    # rides the same postrouting chain as masquerade.
+    npt_snat_lines = [_npt_snat(n) for n in npts]
+    if masq_lines or npt_snat_lines:
         lines.append("")
         lines.append(f"{TAB}chain postrouting {{")
         lines.append(f"{TAB}{TAB}type nat hook postrouting priority srcnat; policy accept;")
         lines.extend(masq_lines)
+        lines.extend(npt_snat_lines)
         lines.append(f"{TAB}}}")
 
     lines.append("}")

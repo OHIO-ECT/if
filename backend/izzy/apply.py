@@ -34,6 +34,7 @@ from .models import (
     DnsEntry,
     Interface,
     NatMasq,
+    Nptv6,
     PortForward,
     Route,
     Rule,
@@ -59,6 +60,7 @@ class ConfigBundle:
     routes: list[Route]
     portforwards: list[PortForward]
     natmasq: list[NatMasq]
+    nptv6: list[Nptv6]
     settings: Settings
 
 
@@ -89,6 +91,7 @@ class Engine:
             routes=self.store.load_routes(),
             portforwards=self.store.load_portforwards(),
             natmasq=self.store.load_natmasq(),
+            nptv6=self.store.load_nptv6(),
             settings=self.store.load_settings(),
         )
 
@@ -100,11 +103,12 @@ class Engine:
             dhcp=bundle.dhcp,
             routes=bundle.routes,
             portforwards=bundle.portforwards,
+            nptv6=bundle.nptv6,
         )
 
     def render(self, bundle: ConfigBundle) -> Rendered:
         return Rendered(
-            nft=render_nft(bundle.rules, bundle.interfaces, bundle.settings, bundle.portforwards, bundle.natmasq),
+            nft=render_nft(bundle.rules, bundle.interfaces, bundle.settings, bundle.portforwards, bundle.natmasq, bundle.nptv6),
             dnsmasq=render_dnsmasq(bundle.dhcp, bundle.dns, bundle.interfaces, bundle.settings),
             networkmanager=render_networkmanager(bundle.interfaces, bundle.routes, bundle.settings),
         )

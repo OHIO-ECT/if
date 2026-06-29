@@ -1,7 +1,7 @@
 """Golden-file tests for the pure renderers."""
 
 from izzy import config
-from izzy.models import DhcpScope, DnsEntry, Interface, NatMasq, PortForward, Route, Rule, Settings
+from izzy.models import DhcpScope, DnsEntry, Interface, NatMasq, Nptv6, PortForward, Route, Rule, Settings
 from izzy.renderers import render_dnsmasq, render_jool, render_networkmanager, render_nft, render_sshd
 from izzy.store import CsvStore
 
@@ -359,6 +359,29 @@ def test_networkmanager_ipv6_pd():
     assert "[ipv6]\nmethod=ignore" in off["izzy-wan.nmconnection"]
     assert "dhcp-pd-hint" not in off["izzy-wan.nmconnection"]
     assert "method=shared" not in off["izzy-lan.nmconnection"]
+
+
+def test_nft_nptv6():
+    ifaces = [Interface(name="WAN", device="eth0", ipv4_address="dhcp"),
+              Interface(name="LAN", device="eth1", ipv4_address="10.0.0.1/24")]
+    deny = Rule(id="r-0099", interface="any", family="any", action="drop", locked=True)
+    npt = [Nptv6(internal_prefix="fd00:1:2::/48", external_prefix="2001:db8:a::/48", interface="WAN")]
+    on = render_nft([deny], ifaces, Settings(protocol_mode="both"), None, None, npt)
+    # outbound snat, inbound dnat (both NETMAP-style prefix), and the inbound forward-accept
+    assert 'oifname "eth0" ip6 saddr fd00:1:2::/48 snat ip6 prefix to 2001:db8:a::/48 comment "nptv6"' in on
+    assert 'iifname "eth0" ip6 daddr 2001:db8:a::/48 dnat ip6 prefix to fd00:1:2::/48 comment "nptv6"' in on
+    assert 'iifname "eth0" ip6 daddr fd00:1:2::/48 counter accept comment "nptv6-fwd"' in on
+    # nothing renders when IPv6 is out of scope
+    assert "nptv6" not in render_nft([deny], ifaces, Settings(protocol_mode="ipv4"), None, None, npt)
+
+
+def test_nptv6_validation():
+    import pytest
+    Nptv6(internal_prefix="fd00:1:2::/48", external_prefix="2001:db8:a::/48")  # equal length -> ok
+    with pytest.raises(Exception):  # unequal lengths are not a 1:1 map
+        Nptv6(internal_prefix="fd00:1:2::/48", external_prefix="2001:db8:a::/64")
+    with pytest.raises(Exception):  # IPv4 is not NPTv6
+        Nptv6(internal_prefix="10.0.0.0/24", external_prefix="10.1.0.0/24")
 
 
 def test_jool_nat64_config():

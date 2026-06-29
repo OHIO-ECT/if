@@ -35,6 +35,7 @@ function izzyApp() {
     dns: [],
     portforwards: [],
     natmasq: [],
+    nptv6: [],
     routes: [],
     devices: [],
     liveV6: {},  // logical interface name -> [live global IPv6 CIDRs] (SLAAC/DHCPv6)
@@ -540,7 +541,7 @@ function izzyApp() {
       if (ip) obj[field] = ip + '/' + prefix;
     },
     async saveResource(kind) {
-      const put = { interfaces: api.putInterfaces, dhcp: api.putDhcp, dns: api.putDns, routes: api.putRoutes, portforwards: api.putPortforwards, natmasq: api.putNatmasq }[kind];
+      const put = { interfaces: api.putInterfaces, dhcp: api.putDhcp, dns: api.putDns, routes: api.putRoutes, portforwards: api.putPortforwards, natmasq: api.putNatmasq, nptv6: api.putNptv6 }[kind];
       try {
         // Drop transient UI-only keys (e.g. _pfx) - the models are extra="forbid".
         const payload = this[kind].map((row) =>
@@ -620,7 +621,7 @@ function izzyApp() {
       if (v === "dhcp") this.loadResource("dhcp");
       if (v === "dns") this.loadResource("dns");
       if (v === "routes") { this.loadResource("routes"); this.loadEffectiveRoutes(); }
-      if (v === "nat") { this.loadResource("portforwards"); this.loadResource("natmasq"); }
+      if (v === "nat") { this.loadResource("portforwards"); this.loadResource("natmasq"); this.loadResource("nptv6"); }
     },
 
     toast(msg, err = false) {

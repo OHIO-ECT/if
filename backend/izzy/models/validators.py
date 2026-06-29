@@ -7,7 +7,7 @@ in v4 mode, and the locked Default Deny must remain the last, terminal row.
 
 from __future__ import annotations
 
-from .schemas import DhcpScope, Interface, PortForward, Route, Rule, Settings
+from .schemas import DhcpScope, Interface, Nptv6, PortForward, Route, Rule, Settings
 
 
 class ConfigValidationError(ValueError):
@@ -68,6 +68,7 @@ def validate_config(
     dhcp: list[DhcpScope] | None = None,
     routes: list[Route] | None = None,
     portforwards: list[PortForward] | None = None,
+    nptv6: list[Nptv6] | None = None,
 ) -> None:
     """Validate the whole tree. Raises ConfigValidationError on the first problem."""
     validate_ruleset(rules, interfaces, settings)
@@ -90,4 +91,10 @@ def validate_config(
             raise ConfigValidationError(
                 f"port forward (port {pf.external_port}) references interface "
                 f"{pf.interface!r}, which is not defined in interfaces.csv."
+            )
+    for n in nptv6 or []:
+        if n.interface not in iface_names:
+            raise ConfigValidationError(
+                f"NPTv6 map ({n.internal_prefix} -> {n.external_prefix}) references interface "
+                f"{n.interface!r}, which is not defined in interfaces.csv."
             )
