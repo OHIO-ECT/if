@@ -44,6 +44,13 @@ def desired_auto_rules(interfaces, settings, dhcp) -> list[dict]:
     # sshd: which interfaces it listens on (empty ssh_listen = all interfaces).
     ssh_listen = settings.ssh_listen_names()
 
+    # Prefix delegation is in play when the PD master is on AND some enabled link is a
+    # 'pd' downstream; the uplink then runs a DHCPv6 client (IA_PD) even when it
+    # addresses itself via SLAAC.
+    pd_on = ipv6_on and settings.ipv6_pd_enabled
+    pd_downstream = pd_on and any(
+        (x.ipv6_address or "").strip().lower() == "pd" and x.enabled for x in interfaces)
+
     specs: list[dict] = []
     for i in interfaces:
         if not i.enabled:
@@ -57,15 +64,19 @@ def desired_auto_rules(interfaces, settings, dhcp) -> list[dict]:
             # ICMPv6 carries Router Advertisements + Neighbor Discovery (both SLAAC and
             # DHCPv6 need it; DHCPv6 is triggered by the RA managed flag).
             specs.append(_spec(name, "ipv6", "icmp", "", "IPv6 SLAAC / Neighbor Discovery"))
-        if ipv6_on and v6 == "dhcp":
+        # DHCPv6 client (udp/546): a stateful 'dhcp' uplink, or a slaac uplink that is
+        # also requesting a delegated prefix (IA_PD rides DHCPv6 even under SLAAC).
+        if ipv6_on and (v6 == "dhcp" or (v6 == "slaac" and pd_downstream)):
             specs.append(_spec(name, "ipv6", "udp", "546", "DHCPv6 client"))
 
         # --- server side: the box SERVES this interface ---
         scopes = scopes_by_iface.get(name, [])
-        serves_ra = ipv6_on and i.ipv6_ra
+        # A 'pd' downstream is a server side too: NM (method=shared) hands out the
+        # delegated /64 via RA and answers DHCPv6 on the link.
+        serves_ra = ipv6_on and (i.ipv6_ra or (pd_on and v6 == "pd"))
         if any(s.range_start for s in scopes):
             specs.append(_spec(name, "ipv4", "udp", "67", "DHCP server"))
-        if ipv6_on and any(s.ipv6_range_start for s in scopes):
+        if ipv6_on and (any(s.ipv6_range_start for s in scopes) or (pd_on and v6 == "pd")):
             specs.append(_spec(name, "ipv6", "udp", "547", "DHCPv6 server"))
         if serves_ra:
             # Send RAs / answer Router Solicitations + ND (same signature as the client

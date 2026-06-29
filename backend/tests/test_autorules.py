@@ -100,6 +100,38 @@ def test_slaac_dhcpv6_create_and_remove_ipv6_auto_rules(tmp_path):
     assert not any(r.family == "ipv6" for r in _auto(s))
 
 
+def test_pd_creates_uplink_client_and_downstream_server_rules(tmp_path):
+    s = _store(tmp_path)
+    st = s.load_settings(); st.protocol_mode = "both"; st.ipv6_pd_enabled = True; s.save_settings(st)
+    _set_iface(s, "WAN", ipv6_address="slaac")  # SLAAC uplink (will request the PD)
+    _set_iface(s, "LAN", ipv6_address="pd")      # PD downstream
+    sync_auto_rules(s)
+    auto = _auto(s)
+    # The SLAAC uplink runs a DHCPv6 client (IA_PD) -> udp/546 on WAN.
+    assert any(r.interface == "WAN" and r.family == "ipv6" and r.protocol == "udp"
+               and r.dest_port == "546" for r in auto)
+    # The PD downstream serves RA (ICMPv6) + DHCPv6 (udp/547) on LAN.
+    assert any(r.interface == "LAN" and r.family == "ipv6" and r.protocol == "icmp" for r in auto)
+    assert any(r.interface == "LAN" and r.family == "ipv6" and r.protocol == "udp"
+               and r.dest_port == "547" for r in auto)
+    # Drop PD on the downstream -> the uplink no longer needs the DHCPv6 client hole.
+    _set_iface(s, "LAN", ipv6_address="")
+    sync_auto_rules(s)
+    assert not any(r.interface == "WAN" and r.dest_port == "546" for r in _auto(s))
+
+
+def test_pd_master_off_suppresses_pd_auto_rules(tmp_path):
+    s = _store(tmp_path)
+    st = s.load_settings(); st.protocol_mode = "both"; st.ipv6_pd_enabled = False; s.save_settings(st)
+    _set_iface(s, "WAN", ipv6_address="slaac")
+    _set_iface(s, "LAN", ipv6_address="pd")  # pd mode set, but the PD master is off
+    sync_auto_rules(s)
+    auto = _auto(s)
+    # No DHCPv6 server (547) on the downstream and no DHCPv6 client (546) on the uplink.
+    assert not any(r.dest_port == "547" for r in auto)
+    assert not any(r.interface == "WAN" and r.dest_port == "546" for r in auto)
+
+
 def test_sync_preserves_disabled_state(tmp_path):
     s = _store(tmp_path)
     sync_auto_rules(s)  # materialize

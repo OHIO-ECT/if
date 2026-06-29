@@ -172,21 +172,28 @@ class Rule(CsvModel):
 class Interface(CsvModel):
     CSV_COLUMNS = [
         "name", "device", "ipv4_address", "ipv4_gateway",
-        "ipv6_address", "ipv6_gateway", "ipv6_ra", "enabled", "description",
+        "ipv6_address", "ipv6_gateway", "ipv6_ra", "ipv6_pd_hint",
+        "enabled", "description",
     ]
 
     name: str
     device: str
     ipv4_address: str = "dhcp"
     ipv4_gateway: str = ""
-    # IPv6 mirrors IPv4 but adds two auto modes: '' = no IPv6 on this link,
-    # 'slaac' = address from a Router Advertisement (NM method=auto), 'dhcp' =
-    # stateful DHCPv6 (NM method=dhcp), or a CIDR like 2001:db8::1/64 = static.
+    # IPv6 mirrors IPv4 but adds auto modes: '' = no IPv6 on this link, 'slaac' =
+    # address from a Router Advertisement (NM method=auto), 'dhcp' = stateful DHCPv6
+    # (NM method=dhcp), 'pd' = receive a delegated sub-prefix from the upstream and act
+    # as the downstream router (NM method=shared, which assigns a /64 and sends RAs), or
+    # a CIDR like 2001:db8::1/64 = static.
     ipv6_address: str = ""
     ipv6_gateway: str = ""
     # Advertise this interface's static IPv6 prefix via Router Advertisements so
     # clients autoconfigure (SLAAC). Only meaningful with a static ipv6_address.
     ipv6_ra: bool = False
+    # DHCPv6 prefix-delegation size hint, e.g. '::/56'. Set on the uplink (a slaac/dhcp
+    # link) to request a prefix of that length from upstream; empty = no hint (the server
+    # default size). Downstream links use ipv6_address='pd' to receive a sub-prefix.
+    ipv6_pd_hint: str = ""
     enabled: bool = True
     description: str = ""
 
@@ -217,20 +224,37 @@ class Interface(CsvModel):
     @field_validator("ipv6_address")
     @classmethod
     def _check_ipv6_address(cls, v: str) -> str:
-        if v in ("", "slaac", "dhcp"):
+        if v in ("", "slaac", "dhcp", "pd"):
             return v
         try:
             net = ipaddress.ip_network(v, strict=False)
         except ValueError:
             raise ValueError(
                 f"'ipv6_address' must be an IPv6 CIDR like 2001:db8::1/64, the literal "
-                f"'slaac' or 'dhcp', or empty (got {v!r})."
+                f"'slaac', 'dhcp', or 'pd', or empty (got {v!r})."
             )
         if net.version != 6:
             raise ValueError(
                 f"'ipv6_address' must be an IPv6 CIDR, not IPv4 (got {v!r}). Use the "
                 f"'ipv4_address' field for IPv4."
             )
+        return v
+
+    @field_validator("ipv6_pd_hint")
+    @classmethod
+    def _check_pd_hint(cls, v: str) -> str:
+        if v:
+            try:
+                net = ipaddress.ip_network(v, strict=False)
+            except ValueError:
+                raise ValueError(
+                    f"'ipv6_pd_hint' must be an IPv6 prefix-length hint like '::/56' "
+                    f"(got {v!r})."
+                )
+            if net.version != 6:
+                raise ValueError(
+                    f"'ipv6_pd_hint' must be an IPv6 prefix, not IPv4 (got {v!r})."
+                )
         return v
 
     @field_validator("ipv6_gateway")
@@ -497,6 +521,14 @@ class Settings(BaseModel):
     # IPv4 rendering (management/anti-lockout rules are IPv4).
     protocol_mode: Literal["ipv4", "both", "ipv6"] = "ipv4"
     nat_enabled: bool = True
+    # IPv6 feature masters, shown as checkboxes under Protocol when IPv6 is in scope.
+    # Both default off (master-enable + reveal): when on the feature renders AND its
+    # per-interface controls appear; when off the controls are hidden and the renderers
+    # ignore it. ipv6_nat_enabled gates IPv6 masquerade (NAT66; most v6 nets route
+    # without NAT). ipv6_pd_enabled gates DHCPv6 prefix delegation (the Interfaces PD
+    # mode + hint).
+    ipv6_nat_enabled: bool = False
+    ipv6_pd_enabled: bool = False
     # SSH server (sshd) on the box. Off by default: a firewall appliance should not
     # expose SSH unless the admin deliberately turns it on.
     ssh_enabled: bool = False
@@ -529,8 +561,8 @@ class Settings(BaseModel):
     @classmethod
     def from_rows(cls, rows: list[dict[str, str]]) -> "Settings":
         kv = {r["key"]: r["value"] for r in rows}
-        known = {"protocol_mode", "ipv6_enabled", "nat_enabled", "ssh_enabled",
-                 "ssh_listen", "commit_confirm_timeout"}
+        known = {"protocol_mode", "ipv6_enabled", "nat_enabled", "ipv6_nat_enabled",
+                 "ipv6_pd_enabled", "ssh_enabled", "ssh_listen", "commit_confirm_timeout"}
         extras = {k: v for k, v in kv.items() if k not in known}
         if "protocol_mode" in kv:
             mode = kv["protocol_mode"]
@@ -540,6 +572,8 @@ class Settings(BaseModel):
         return cls(
             protocol_mode=mode,
             nat_enabled=kv.get("nat_enabled", "true"),
+            ipv6_nat_enabled=kv.get("ipv6_nat_enabled", "false"),
+            ipv6_pd_enabled=kv.get("ipv6_pd_enabled", "false"),
             ssh_enabled=kv.get("ssh_enabled", "false"),
             ssh_listen=kv.get("ssh_listen", ""),
             commit_confirm_timeout=int(kv.get("commit_confirm_timeout", "120")),
@@ -550,6 +584,8 @@ class Settings(BaseModel):
         rows = [
             {"key": "protocol_mode", "value": self.protocol_mode},
             {"key": "nat_enabled", "value": "true" if self.nat_enabled else "false"},
+            {"key": "ipv6_nat_enabled", "value": "true" if self.ipv6_nat_enabled else "false"},
+            {"key": "ipv6_pd_enabled", "value": "true" if self.ipv6_pd_enabled else "false"},
             {"key": "ssh_enabled", "value": "true" if self.ssh_enabled else "false"},
             {"key": "ssh_listen", "value": self.ssh_listen},
             {"key": "commit_confirm_timeout", "value": str(self.commit_confirm_timeout)},

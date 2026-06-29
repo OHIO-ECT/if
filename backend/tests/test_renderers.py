@@ -85,12 +85,16 @@ def test_nft_ipv6_masquerade():
               Interface(name="LAN", device="eth1", ipv4_address="10.0.0.1/24")]
     rules = [Rule(id="r-0099", interface="any", family="any", action="drop", locked=True)]
     nm = [NatMasq(network="10.0.0.0/24"), NatMasq(network="2001:db8::/64")]
-    on = render_nft(rules, ifaces, Settings(nat_enabled=True, ipv6_enabled=True), None, nm)
+    # NAT66 renders only when its own master (ipv6_nat_enabled) is on.
+    on = render_nft(rules, ifaces, Settings(nat_enabled=True, ipv6_nat_enabled=True, ipv6_enabled=True), None, nm)
     assert 'meta nfproto ipv4 oifname "eth0" ip saddr 10.0.0.0/24 counter masquerade comment "nat"' in on
     assert 'meta nfproto ipv6 oifname "eth0" ip6 saddr 2001:db8::/64 counter masquerade comment "nat6"' in on
     # v6 network is skipped when IPv6 is off; v4 still masquerades.
-    off = render_nft(rules, ifaces, Settings(nat_enabled=True, ipv6_enabled=False), None, nm)
+    off = render_nft(rules, ifaces, Settings(nat_enabled=True, ipv6_nat_enabled=True, ipv6_enabled=False), None, nm)
     assert "2001:db8::/64" not in off and "ip saddr 10.0.0.0/24" in off
+    # NAT66 master off: the v6 network does not masquerade even with IPv6 in scope; v4 still does.
+    no66 = render_nft(rules, ifaces, Settings(nat_enabled=True, ipv6_nat_enabled=False, ipv6_enabled=True), None, nm)
+    assert "2001:db8::/64" not in no66 and "ip saddr 10.0.0.0/24" in no66
 
 
 def test_nft_ipv6_portforward():
@@ -329,3 +333,38 @@ def test_networkmanager_ipv6_modes():
     off = render_networkmanager(ifaces, [], Settings(ipv6_enabled=False))
     assert "[ipv6]\nmethod=ignore" in off["izzy-wan.nmconnection"]
     assert "address1=2001:db8::1/64" not in off["izzy-lan.nmconnection"]
+
+
+def test_networkmanager_ipv6_pd():
+    ifaces = [
+        # WAN is a SLAAC uplink that also requests a /56 delegation (dhcp-pd-hint).
+        Interface(name="WAN", device="eth0", ipv4_address="dhcp",
+                  ipv6_address="slaac", ipv6_pd_hint="::/56"),
+        # LAN is a PD downstream: NM method=shared carves a /64 and sends RAs.
+        Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24",
+                  ipv6_address="pd"),
+    ]
+    on = render_networkmanager(ifaces, [], Settings(ipv6_enabled=True, ipv6_pd_enabled=True))
+    wan, lan = on["izzy-wan.nmconnection"], on["izzy-lan.nmconnection"]
+    # Uplink: method=auto plus the delegation-size hint.
+    assert "[ipv6]\nmethod=auto\ndhcp-pd-hint=::/56" in wan
+    # Downstream: method=shared (NM assigns the sub-prefix and sends RA).
+    assert "[ipv6]\nmethod=shared" in lan
+    # PD master off: the downstream is inert (method=ignore) and the uplink drops the hint.
+    no_pd = render_networkmanager(ifaces, [], Settings(ipv6_enabled=True, ipv6_pd_enabled=False))
+    assert "[ipv6]\nmethod=ignore" in no_pd["izzy-lan.nmconnection"]
+    assert "dhcp-pd-hint" not in no_pd["izzy-wan.nmconnection"]
+    # With IPv6 off both fall back to ignore and the hint disappears.
+    off = render_networkmanager(ifaces, [], Settings(ipv6_enabled=False, ipv6_pd_enabled=True))
+    assert "[ipv6]\nmethod=ignore" in off["izzy-wan.nmconnection"]
+    assert "dhcp-pd-hint" not in off["izzy-wan.nmconnection"]
+    assert "method=shared" not in off["izzy-lan.nmconnection"]
+
+
+def test_dnsmasq_pd_downstream_no_double_ra():
+    # A 'pd' downstream gets its RA from NetworkManager (method=shared); dnsmasq must
+    # not also emit a constructor RA for it, even if ipv6_ra happens to be set.
+    ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24",
+                        ipv6_address="pd", ipv6_ra=True)]
+    out = render_dnsmasq([], [], ifaces, Settings(ipv6_enabled=True))
+    assert "constructor:eth1" not in out

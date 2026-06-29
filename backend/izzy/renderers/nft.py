@@ -199,19 +199,23 @@ def render_nft(
 
     # postrouting chain - source NAT (masquerade) for traffic leaving the WAN, so
     # inside clients reach the uplink. Per-network and per-family: a v4 network -> ip
-    # saddr / nfproto ipv4, a v6 network (NAT66, only when IPv6 is in scope) -> ip6 saddr
-    # / nfproto ipv6. Rendered only when NAT is enabled, a WAN device exists, and there
-    # is at least one renderable network.
+    # saddr / nfproto ipv4 (gated by the nat_enabled master), a v6 network (NAT66) ->
+    # ip6 saddr / nfproto ipv6 (gated by its own ipv6_nat_enabled master, and only when
+    # IPv6 is in scope, since most v6 networks route without NAT). Rendered only when a
+    # WAN device exists and there is at least one renderable network.
     nat_on = settings.nat_enabled if settings else True
+    nat6_on = settings.ipv6_nat_enabled if settings else False
     wan_dev = dev_map.get("WAN")
     masq_lines: list[str] = []
-    if nat_on and wan_dev:
+    if wan_dev:
         for m in (natmasq or []):
             if not m.enabled:
                 continue
             v6 = _is_v6_net(m.network)
-            if v6 and not ipv6_on:
-                continue
+            if v6 and not (ipv6_on and nat6_on):
+                continue            # NAT66 master off, or IPv6 out of scope
+            if not v6 and not nat_on:
+                continue            # IPv4 masquerade master off
             nfproto, saddr, comment = ("ipv6", "ip6 saddr", "nat6") if v6 else ("ipv4", "ip saddr", "nat")
             masq_lines.append(f'{TAB}{TAB}meta nfproto {nfproto} oifname "{wan_dev}" {saddr} '
                               f'{m.network} counter masquerade comment "{comment}"')

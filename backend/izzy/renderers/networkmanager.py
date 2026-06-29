@@ -5,9 +5,10 @@ NetworkManager system-connections directory at mode 0600 (NM refuses to load a
 world-readable keyfile), reloads, then activates the connection. IPv4 addressing
 is DHCP (method=auto) or a static CIDR (method=manual). IPv6 follows the
 ipv6_enabled setting: when off, every link is method=ignore; when on, each
-interface's ipv6_address selects SLAAC (method=auto), DHCPv6 (method=dhcp), or a
-static CIDR (method=manual). Static routes from routes.csv are attached to the
-interface they name.
+interface's ipv6_address selects SLAAC (method=auto), DHCPv6 (method=dhcp), prefix
+delegation downstream (method=shared), or a static CIDR (method=manual). An uplink
+(slaac/dhcp) with an ipv6_pd_hint also requests a delegated prefix of that size
+(dhcp-pd-hint). Static routes from routes.csv are attached to the interface they name.
 """
 
 from __future__ import annotations
@@ -76,8 +77,11 @@ def render_networkmanager(
         # IPv6: gated by the ipv6_enabled setting. When off (or no IPv6 is
         # configured on this link) NM leaves IPv6 alone (method=ignore). When on,
         # the ipv6_address picks the mode: 'slaac' -> RA/SLAAC (method=auto),
-        # 'dhcp' -> stateful DHCPv6 (method=dhcp), or a CIDR -> static (manual).
+        # 'dhcp' -> stateful DHCPv6 (method=dhcp), 'pd' -> prefix-delegation
+        # downstream (method=shared: NM claims a /64 of the upstream's delegated
+        # prefix and sends RAs on this link), or a CIDR -> static (manual).
         ipv6_on = settings.ipv6_enabled if settings else False
+        pd_on = settings.ipv6_pd_enabled if settings else False
         v6 = (iface.ipv6_address or "").strip()
         lines += ["", "[ipv6]"]
         if not ipv6_on or not v6:
@@ -86,11 +90,23 @@ def render_networkmanager(
             lines.append("method=auto")
         elif v6 == "dhcp":
             lines.append("method=dhcp")
+        elif v6 == "pd":
+            # Downstream prefix delegation, only when the PD master is on; otherwise the
+            # mode is inert (no delegation to receive) so the link stays method=ignore.
+            lines.append("method=shared" if pd_on else "method=ignore")
         else:
             lines.append("method=manual")
             lines.append(f"address1={v6}")
             if iface.ipv6_gateway:
                 lines.append(f"gateway={iface.ipv6_gateway}")
+
+        # Prefix-delegation request: on an uplink (method=auto/dhcp) an ipv6_pd_hint
+        # asks the upstream DHCPv6 server for a delegated prefix of that size, which the
+        # downstream 'pd' (method=shared) links then sub-divide. NM finds the upstream
+        # for a shared link automatically, so the hint is the only knob the uplink needs.
+        # Gated on the PD master so the hint disappears when PD is off.
+        if ipv6_on and pd_on and v6 in ("slaac", "dhcp") and iface.ipv6_pd_hint:
+            lines.append(f"dhcp-pd-hint={iface.ipv6_pd_hint}")
 
         # IPv6 static routes, numbered from 1 in the [ipv6] section, only when
         # IPv6 is enabled (off => the v6 routes are inert, so don't emit them).

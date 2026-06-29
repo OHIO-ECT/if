@@ -85,14 +85,16 @@ def render_dnsmasq(
     # --- IPv6 Router Advertisements (SLAAC) ----------------------------------
     # For each RA-enabled interface with a STATIC v6 prefix (a slaac/dhcp client
     # has no prefix of its own to hand out), dnsmasq sends RAs and tells clients
-    # to SLAAC from that prefix (constructor) with no DHCPv6 (ra-only).
+    # to SLAAC from that prefix (constructor) with no DHCPv6 (ra-only). A 'pd'
+    # downstream is skipped too: NetworkManager's method=shared already sends the RA
+    # for the delegated prefix on that link, so dnsmasq must not double-advertise.
     ra_lines: list[str] = []
     if ipv6_on:
         for iface in interfaces:
             if not (iface.enabled and iface.ipv6_ra):
                 continue
             v6 = (iface.ipv6_address or "").strip()
-            if v6 in ("", "slaac", "dhcp"):
+            if v6 in ("", "slaac", "dhcp", "pd"):
                 continue
             if iface.device not in served:
                 served.append(iface.device)

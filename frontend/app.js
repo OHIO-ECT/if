@@ -14,7 +14,7 @@ function izzyApp() {
     rules: [],
     counters: {},
     interfaces: [],
-    settings: { protocol_mode: 'ipv4', ipv4_enabled: true, ipv6_enabled: false, nat_enabled: true, ssh_enabled: false, ssh_listen: [], commit_confirm_timeout: 120 },
+    settings: { protocol_mode: 'ipv4', ipv4_enabled: true, ipv6_enabled: false, nat_enabled: true, ipv6_nat_enabled: false, ipv6_pd_enabled: false, ssh_enabled: false, ssh_listen: [], commit_confirm_timeout: 120 },
     activeIface: "WAN",
     showAutoRules: false,
 
@@ -368,6 +368,16 @@ function izzyApp() {
       try { this.settings = await api.patchSettings({ nat_enabled: val }); }
       catch (e) { this.toast(this.errText(e), true); }
     },
+    // IPv6 feature masters (shown under Protocol when IPv6 is on). PD reveal changes the
+    // Interfaces controls + auto rules, so reload both; NAT66 only affects rendering.
+    async setIpv6Pd(val) {
+      try { this.settings = await api.patchSettings({ ipv6_pd_enabled: val }); await this.loadRules(); try { this.interfaces = await api.interfaces(); } catch (e) {} }
+      catch (e) { this.toast(this.errText(e), true); }
+    },
+    async setIpv6Nat(val) {
+      try { this.settings = await api.patchSettings({ ipv6_nat_enabled: val }); }
+      catch (e) { this.toast(this.errText(e), true); }
+    },
     async setSsh(val) {
       // The settings PATCH syncs the SSH auto rules; reload rules so the group updates.
       try { this.settings = await api.patchSettings({ ssh_enabled: val }); await this.loadRules(); }
@@ -448,27 +458,31 @@ function izzyApp() {
     // strips underscore keys before the PUT.
     ipv6Mode(i) {
       const v = (i.ipv6_address || '').trim().toLowerCase();
-      if (v === 'slaac' || v === 'dhcp') return v;
+      if (v === 'slaac' || v === 'dhcp' || v === 'pd') return v;
       if (v !== '') return 'static';      // a real CIDR
       return i._v6mode || 'off';          // empty: fall back to the remembered choice
     },
     isIpv6Static(i) { return this.ipv6Mode(i) === 'static'; },
-    // Switching modes rewrites ipv6_address: the auto modes store their keyword,
-    // 'off' clears it, and 'static' clears any leftover keyword so the CIDR box
+    // True for an uplink mode (slaac/dhcp) - the only modes that can request a PD.
+    isIpv6Uplink(i) { const m = this.ipv6Mode(i); return m === 'slaac' || m === 'dhcp'; },
+    // Switching modes rewrites ipv6_address: the auto modes (slaac/dhcp/pd) store their
+    // keyword, 'off' clears it, and 'static' clears any leftover keyword so the CIDR box
     // starts empty (the user then types a full 2001:db8::1/64). _v6mode keeps the
     // dropdown on the chosen mode even while the static address is still blank.
     setIpv6Mode(i, mode) {
-      if (mode === 'slaac' || mode === 'dhcp') {
+      if (mode === 'slaac' || mode === 'dhcp' || mode === 'pd') {
         i.ipv6_address = mode;
       } else if (mode === 'static') {
         const v = (i.ipv6_address || '').trim().toLowerCase();
-        if (v === 'slaac' || v === 'dhcp') i.ipv6_address = '';  // drop keyword; keep a real CIDR
+        if (v === 'slaac' || v === 'dhcp' || v === 'pd') i.ipv6_address = '';  // drop keyword; keep a real CIDR
       } else {
         i.ipv6_address = '';
       }
       i._v6mode = mode;
       // Gateway and RA only apply to a static prefix; clear them otherwise.
       if (mode !== 'static') { i.ipv6_gateway = ''; i.ipv6_ra = false; }
+      // The PD size hint only applies to an uplink requesting a delegation.
+      if (mode !== 'slaac' && mode !== 'dhcp') i.ipv6_pd_hint = '';
     },
 
     // Split/combine a CIDR (e.g. "10.0.0.0/24") across an address text box and a

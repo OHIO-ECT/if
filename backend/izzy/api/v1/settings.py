@@ -53,6 +53,8 @@ class SettingsUpdate(BaseModel):
     protocol_mode: Optional[Literal["ipv4", "both", "ipv6"]] = None
     ipv6_enabled: Optional[bool] = None
     nat_enabled: Optional[bool] = None
+    ipv6_nat_enabled: Optional[bool] = None
+    ipv6_pd_enabled: Optional[bool] = None
     ssh_enabled: Optional[bool] = None
     # Interface names sshd should listen on; empty list = all interfaces.
     ssh_listen: Optional[List[str]] = None
@@ -65,6 +67,8 @@ def _view(s) -> dict:
         "ipv4_enabled": s.ipv4_enabled,
         "ipv6_enabled": s.ipv6_enabled,
         "nat_enabled": s.nat_enabled,
+        "ipv6_nat_enabled": s.ipv6_nat_enabled,
+        "ipv6_pd_enabled": s.ipv6_pd_enabled,
         "ssh_enabled": s.ssh_enabled,
         "ssh_listen": s.ssh_listen_names(),
         "commit_confirm_timeout": s.commit_confirm_timeout,
@@ -88,6 +92,10 @@ def update_settings(body: SettingsUpdate) -> dict:
         s.protocol_mode = "both" if body.ipv6_enabled else "ipv4"
     if body.nat_enabled is not None:
         s.nat_enabled = body.nat_enabled
+    if body.ipv6_nat_enabled is not None:
+        s.ipv6_nat_enabled = body.ipv6_nat_enabled
+    if body.ipv6_pd_enabled is not None:
+        s.ipv6_pd_enabled = body.ipv6_pd_enabled
     if body.ssh_enabled is not None:
         s.ssh_enabled = body.ssh_enabled
     if body.ssh_listen is not None:
