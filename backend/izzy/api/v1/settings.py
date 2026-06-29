@@ -7,10 +7,29 @@ from typing import List, Literal, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
+from ...models import DnsEntry
 from ...store import CsvStore, GitStore
 from .auth import require_auth
 
 router = APIRouter(prefix="/settings", tags=["settings"], dependencies=[Depends(require_auth)])
+
+# Seeded as active upstreams the first time IPv6 is enabled (the v6 counterparts of
+# Google Public DNS 8.8.8.8 / 8.8.4.4).
+GOOGLE_IPV6_DNS = ["2001:4860:4860::8888", "2001:4860:4860::8844"]
+
+
+def _ensure_google_ipv6_upstreams(store: CsvStore) -> None:
+    """Add the Google IPv6 DNS upstreams if not already present (idempotent by address)."""
+    dns = store.load_dns()
+    have = {d.address for d in dns}
+    added = False
+    for addr in GOOGLE_IPV6_DNS:
+        if addr not in have:
+            dns.append(DnsEntry(type="upstream", record="AAAA", address=addr,
+                                description="Google IPv6 DNS"))
+            added = True
+    if added:
+        store.save_dns(dns)
 
 
 class SettingsUpdate(BaseModel):
@@ -47,6 +66,7 @@ def get_settings() -> dict:
 def update_settings(body: SettingsUpdate) -> dict:
     store = CsvStore()
     s = store.load_settings()
+    was_ipv6 = s.ipv6_enabled
     if body.protocol_mode is not None:
         s.protocol_mode = body.protocol_mode
     elif body.ipv6_enabled is not None:  # back-compat alias
@@ -66,6 +86,9 @@ def update_settings(body: SettingsUpdate) -> dict:
         if body.commit_confirm_timeout < 5:
             raise HTTPException(422, "commit_confirm_timeout must be at least 5 seconds.")
         s.commit_confirm_timeout = body.commit_confirm_timeout
+    # When IPv6 is newly enabled, seed the Google IPv6 DNS upstreams.
+    if s.ipv6_enabled and not was_ipv6:
+        _ensure_google_ipv6_upstreams(store)
     store.save_settings(s)
     GitStore().add_all()
     return _view(s)

@@ -317,22 +317,58 @@ class DhcpScope(CsvModel):
 
 
 class DnsEntry(CsvModel):
-    CSV_COLUMNS = ["type", "name", "address", "enabled", "description"]
+    CSV_COLUMNS = ["type", "record", "name", "address", "enabled", "description"]
 
-    type: Literal["upstream", "host"]
+    # Entry kind: 'upstream' (a resolver the box forwards to), 'host' (a local DNS
+    # record), or 'client6' (an IPv6 DNS server advertised to SLAAC/DHCPv6 clients).
+    type: Literal["upstream", "host", "client6"]
+    # DNS record type for a 'host' entry. A/AAAA map a name to an IP; CNAME/MX/TXT/
+    # PTR map a name to a hostname or text value. Ignored for upstream/client6.
+    record: Literal["A", "AAAA", "CNAME", "MX", "TXT", "PTR"] = "A"
     name: str = ""
-    address: str
+    # The value: an IP (A/AAAA/upstream/client6) or a hostname/text (CNAME/MX/TXT/PTR).
+    address: str = ""
     enabled: bool = True
     description: str = ""
 
+    @model_validator(mode="before")
+    @classmethod
+    def _default_record(cls, data):
+        # Legacy rows (no 'record' column): derive A/AAAA from the value's family so
+        # an old IPv6 host record keeps its AAAA meaning.
+        if isinstance(data, dict) and not data.get("record"):
+            try:
+                v6 = ipaddress.ip_address(data.get("address", "")).version == 6
+            except ValueError:
+                v6 = False
+            data = {**data, "record": "AAAA" if v6 else "A"}
+        return data
+
     @model_validator(mode="after")
     def _check_entry(self) -> "DnsEntry":
-        try:
-            ipaddress.ip_address(self.address)
-        except ValueError:
-            raise ValueError(f"DNS 'address' must be a bare IP (got {self.address!r}).")
-        if self.type == "host" and not self.name:
-            raise ValueError("a 'host' DNS record needs a 'name' (the hostname to resolve).")
+        if self.type in ("upstream", "client6"):
+            try:
+                addr = ipaddress.ip_address(self.address)
+            except ValueError:
+                raise ValueError(f"a {self.type} DNS entry needs a bare IP (got {self.address!r}).")
+            if self.type == "client6" and addr.version != 6:
+                raise ValueError("an IPv6 client-DNS entry must be an IPv6 address.")
+            return self
+        # host record
+        if not self.name:
+            raise ValueError("a host DNS record needs a 'name' (the hostname).")
+        if self.record in ("A", "AAAA"):
+            try:
+                addr = ipaddress.ip_address(self.address)
+            except ValueError:
+                raise ValueError(
+                    f"an {self.record} record's value must be an IP address (got {self.address!r})."
+                )
+            want = 4 if self.record == "A" else 6
+            if addr.version != want:
+                raise ValueError(f"an {self.record} record needs an IPv{want} address (got {self.address!r}).")
+        elif not self.address:
+            raise ValueError(f"a {self.record} record needs a value (a hostname or text).")
         return self
 
 

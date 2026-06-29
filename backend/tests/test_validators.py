@@ -98,6 +98,31 @@ def test_dhcp_partial_range_rejected():
         DhcpScope(interface="LAN", range_start="10.0.0.100")
 
 
+def test_dns_a_record_needs_ipv4():
+    from izzy.models import DnsEntry
+    with pytest.raises(ValueError, match="IPv4"):
+        DnsEntry(type="host", record="A", name="x.lab", address="2001:db8::5")
+
+
+def test_dns_aaaa_record_needs_ipv6():
+    from izzy.models import DnsEntry
+    with pytest.raises(ValueError, match="IPv6"):
+        DnsEntry(type="host", record="AAAA", name="x.lab", address="10.0.0.5")
+
+
+def test_dns_cname_needs_a_value():
+    from izzy.models import DnsEntry
+    with pytest.raises(ValueError, match="needs a value"):
+        DnsEntry(type="host", record="CNAME", name="x.lab", address="")
+    DnsEntry(type="host", record="CNAME", name="x.lab", address="target.lab")  # ok
+
+
+def test_dns_client6_needs_ipv6():
+    from izzy.models import DnsEntry
+    with pytest.raises(ValueError, match="must be an IPv6"):
+        DnsEntry(type="client6", address="8.8.8.8")
+
+
 def test_both_family_rejects_address():
     with pytest.raises(ValueError, match="single-family address"):
         Rule(id="r-1", interface="LAN", family="both", action="accept", source="10.0.0.0/24")

@@ -181,6 +181,35 @@ def test_dnsmasq_ipv6_dns():
     assert "address=/six.lab/2001:db8::5" in out          # AAAA host record
 
 
+def test_dnsmasq_dns_record_types():
+    ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.1/24")]
+    dns = [
+        DnsEntry(type="host", record="A", name="a.lab", address="10.0.0.5"),
+        DnsEntry(type="host", record="AAAA", name="aaaa.lab", address="2001:db8::5"),
+        DnsEntry(type="host", record="CNAME", name="www.lab", address="a.lab"),
+        DnsEntry(type="host", record="MX", name="lab", address="mail.lab"),
+        DnsEntry(type="host", record="TXT", name="lab", address="v=spf1 -all"),
+        DnsEntry(type="host", record="PTR", name="5.0.0.10.in-addr.arpa", address="a.lab"),
+    ]
+    out = render_dnsmasq([], dns, ifaces, Settings(ipv6_enabled=True))
+    assert "address=/a.lab/10.0.0.5" in out
+    assert "address=/aaaa.lab/2001:db8::5" in out
+    assert "cname=www.lab,a.lab" in out
+    assert "mx-host=lab,mail.lab" in out
+    assert "txt-record=lab,v=spf1 -all" in out
+    assert "ptr-record=5.0.0.10.in-addr.arpa,a.lab" in out
+
+
+def test_dnsmasq_client6_dns():
+    ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.1/24")]
+    dns = [DnsEntry(type="client6", address="2001:4860:4860::8888"),
+           DnsEntry(type="client6", address="2606:4700:4700::1111")]
+    on = render_dnsmasq([], dns, ifaces, Settings(ipv6_enabled=True))
+    assert "dhcp-option=option6:dns-server,[2001:4860:4860::8888],[2606:4700:4700::1111]" in on
+    # not advertised when IPv6 is off
+    assert "option6:dns-server" not in render_dnsmasq([], dns, ifaces, Settings(ipv6_enabled=False))
+
+
 def test_dnsmasq_multi_dns():
     ifaces = [Interface(name="LAN", device="ens4", ipv4_address="10.0.0.1/24")]
     scope = DhcpScope(interface="LAN", range_start="10.0.0.100", range_end="10.0.0.200",

@@ -109,6 +109,22 @@ def test_protocol_mode(client):
                         json={"protocol_mode": "nope"}).status_code == 422
 
 
+def test_enabling_ipv6_seeds_google_v6_dns(client):
+    google = {"2001:4860:4860::8888", "2001:4860:4860::8844"}
+    dns = client.get("/api/v1/dns", headers=AUTH).json()
+    assert not (google & {d["address"] for d in dns})  # none at the IPv4 baseline
+    # enabling IPv6 seeds both Google v6 servers as active upstreams
+    client.patch("/api/v1/settings", headers=AUTH, json={"protocol_mode": "both"})
+    seeded = [d for d in client.get("/api/v1/dns", headers=AUTH).json() if d["address"] in google]
+    assert len(seeded) == 2
+    assert all(d["type"] == "upstream" and d["enabled"] for d in seeded)
+    # idempotent: toggling IPv6 off then on again does not duplicate them
+    client.patch("/api/v1/settings", headers=AUTH, json={"protocol_mode": "ipv4"})
+    client.patch("/api/v1/settings", headers=AUTH, json={"protocol_mode": "ipv6"})
+    again = [d for d in client.get("/api/v1/dns", headers=AUTH).json() if d["address"] in google]
+    assert len(again) == 2
+
+
 def test_ssh_settings_roundtrip(client):
     # defaults: off, listen on all (empty list)
     s = client.get("/api/v1/settings", headers=AUTH).json()

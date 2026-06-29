@@ -440,26 +440,40 @@
         <!-- ===== DNS ===== -->
         <div x-show="view==='dns'">
           <h2 class="section-title">DNS</h2>
-          <p class="section-sub">Upstreams and static host records, rendered into dnsmasq.<span x-show="settings.ipv6_enabled"> An IPv6 address works in either: an IPv6 upstream, or a host record creates an AAAA record.</span></p>
+          <p class="section-sub"><strong>upstream</strong> = a resolver the box forwards to; <strong>host</strong> = a local record (the <strong>Type</strong> column picks A/AAAA/CNAME/MX/TXT/PTR)<span x-show="settings.ipv6_enabled">; <strong>IPv6 client DNS</strong> = a DNS server advertised to SLAAC/DHCPv6 clients</span>. Rendered into dnsmasq.</p>
           <table class="rules">
-            <thead><tr><th>Enabled</th><th>Type</th><th>Name</th><th>Address</th><th>Description</th><th></th></tr></thead>
+            <thead><tr><th>Enabled</th><th title="upstream = a resolver the box forwards to. host = a local DNS record. IPv6 client DNS = advertised to IPv6 clients.">Kind</th><th title="DNS record type (host records only): A/AAAA = name to IP, CNAME = alias, MX = mail server, TXT = text, PTR = reverse name.">Type</th><th>Name</th><th>Value</th><th>Description</th><th></th></tr></thead>
             <tbody>
               <template x-for="(d,idx) in dns" :key="idx">
                 <tr>
                   <td><button class="pill" :class="d.enabled?'on':'off'" @click="d.enabled=!d.enabled" x-text="d.enabled?'on':'off'"></button></td>
                   <td>
-                    <select x-model="d.type"><option value="upstream">upstream</option><option value="host">host</option></select>
+                    <select x-model="d.type">
+                      <option value="upstream">upstream</option>
+                      <option value="host">host</option>
+                      <template x-if="settings.ipv6_enabled || d.type==='client6'"><option value="client6">IPv6 client DNS</option></template>
+                    </select>
                   </td>
-                  <td><input x-model="d.name" size="16" class="mono" /></td>
-                  <td><input x-model="d.address" size="16" class="mono" placeholder="132.235.9.75" /></td>
-                  <td><input x-model="d.description" size="24" /></td>
+                  <td>
+                    <select x-model="d.record" :disabled="d.type!=='host'" title="DNS record type (host records only)">
+                      <option value="A">A</option>
+                      <option value="AAAA">AAAA</option>
+                      <option value="CNAME">CNAME</option>
+                      <option value="MX">MX</option>
+                      <option value="TXT">TXT</option>
+                      <option value="PTR">PTR</option>
+                    </select>
+                  </td>
+                  <td><input x-model="d.name" :disabled="d.type!=='host'" size="14" class="mono" :placeholder="d.type==='host' ? 'ducky.lab' : '(n/a)'" /></td>
+                  <td><input x-model="d.address" size="20" class="mono" :placeholder="dnsValuePlaceholder(d)" :title="dnsValueHint(d)" /></td>
+                  <td><input x-model="d.description" size="20" /></td>
                   <td><button class="btn sm danger" @click="removeRow('dns',idx)">✕</button></td>
                 </tr>
               </template>
             </tbody>
           </table>
           <div class="row" style="margin-top:10px">
-            <button class="btn" @click="addRow('dns',{type:'upstream',name:'',address:'',enabled:true,description:''})">+ Row</button>
+            <button class="btn" @click="addRow('dns',{type:'upstream',record:'A',name:'',address:'',enabled:true,description:''})">+ Row</button>
             <button class="btn primary" @click="saveResource('dns')">Save</button>
           </div>
         </div>
@@ -559,13 +573,16 @@
           </div>
 
           <div class="zone" style="border-radius:10px;margin-top:12px">
-            <div class="kv">
-              <span><strong>Protocol</strong><br><small style="color:var(--muted)">Focus the whole UI on one protocol. <strong>IPv4 only</strong> hides every IPv6 setting; <strong>IPv6 only</strong> hides every IPv4 setting; <strong>IPv4 + IPv6</strong> shows both. IPv6 rules render only when IPv6 is in scope.</small></span>
-              <span class="row">
+            <div>
+              <strong>Protocol</strong>
+              <p class="section-sub" style="margin:4px 0 8px">Focus the whole UI on one protocol. <strong>IPv4 only</strong> hides every IPv6 setting; <strong>IPv6 only</strong> hides every IPv4 setting; <strong>IPv4 + IPv6</strong> shows both. IPv6 rules render only when IPv6 is in scope.</p>
+              <div class="row">
                 <button class="pill" :class="settings.protocol_mode==='ipv4'?'on':'off'" @click="setProtocolMode('ipv4')">IPv4 only</button>
                 <button class="pill" :class="settings.protocol_mode==='both'?'on':'off'" @click="setProtocolMode('both')">IPv4 + IPv6</button>
                 <button class="pill" :class="settings.protocol_mode==='ipv6'?'on':'off'" @click="setProtocolMode('ipv6')">IPv6 only</button>
-              </span>
+              </div>
+            </div>
+            <div class="kv" style="margin-top:16px">
               <span><strong>Commit-confirm timeout</strong><br><small style="color:var(--muted)">Seconds before an unconfirmed apply auto-reverts.</small></span>
               <span class="row"><input type="number" min="5" x-model="settings.commit_confirm_timeout" style="width:90px" /><button class="btn sm" @click="saveTimeout()">Save</button></span>
             </div>

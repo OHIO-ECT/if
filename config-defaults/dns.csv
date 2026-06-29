@@ -1,4 +1,4 @@
-type,name,address,enabled,description
-upstream,,8.8.8.8,true,Primary upstream
-upstream,,8.8.4.4,true,Secondary upstream
-host,ducky.lab,10.0.0.5,true,Static A record
+type,record,name,address,enabled,description
+upstream,,,8.8.8.8,true,Primary upstream
+upstream,,,8.8.4.4,true,Secondary upstream
+host,A,ducky.lab,10.0.0.5,true,Static A record

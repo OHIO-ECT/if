@@ -391,6 +391,21 @@ function izzyApp() {
         try { this.devices = await api.deviceList(); } catch (e) { this.devices = []; }
         try { this.liveV6 = (await api.interfaceAddrs()).addrs || {}; } catch (e) { this.liveV6 = {}; }
       }
+      if (kind === "dns") this.sortDns();
+    },
+    // Order the DNS table: upstreams first, then host records sorted alphabetically
+    // by their record Type (A, AAAA, CNAME, MX, PTR, TXT), then IPv6-client-DNS.
+    // Stable, so ties keep their original order. Display ordering only; on the next
+    // Save the sorted order persists.
+    sortDns() {
+      const rank = { upstream: 0, host: 1, client6: 2 };
+      this.dns.sort((a, b) => {
+        const ka = rank[a.type] ?? 1, kb = rank[b.type] ?? 1;
+        if (ka !== kb) return ka - kb;
+        if (a.type === 'host' && (a.record || '') !== (b.record || ''))
+          return (a.record || '') < (b.record || '') ? -1 : 1;
+        return 0;
+      });
     },
     // First live global IPv6 address (CIDR) the interface learned via SLAAC/DHCPv6,
     // keyed by logical name; '' when none yet (or in dev mode where ip is unavailable).
@@ -416,7 +431,7 @@ function izzyApp() {
         this.toast(this.errText(e), true);
       }
     },
-    addRow(kind, template) { this[kind].push({ ...template }); },
+    addRow(kind, template) { this[kind].push({ ...template }); if (kind === "dns") this.sortDns(); },
     removeRow(kind, idx) { this[kind].splice(idx, 1); },
     // DHCP client toggle for an interface: stored as ipv4_address === 'dhcp'.
     isDhcp(i) { return (i.ipv4_address || '').trim().toLowerCase() === 'dhcp'; },
@@ -532,6 +547,26 @@ function izzyApp() {
     },
 
     // Live kernel routing table for the read-only "Effective routes" panel.
+    // DNS Value field: placeholder + hint adapt to the entry kind and record type.
+    dnsValuePlaceholder(d) {
+      if (d.type === 'client6') return '2001:4860:4860::8888';
+      if (d.type === 'upstream') return d.record === 'AAAA' ? '2001:4860:4860::8888' : '8.8.8.8';
+      switch (d.record) {
+        case 'A': return '10.0.0.5';
+        case 'AAAA': return '2001:db8::5';
+        case 'CNAME': return 'target.lab';
+        case 'MX': return 'mail.lab';
+        case 'TXT': return 'v=spf1 -all';
+        case 'PTR': return 'host.lab';
+        default: return '';
+      }
+    },
+    dnsValueHint(d) {
+      if (d.type !== 'host') return 'A bare DNS server IP address.';
+      if (d.record === 'A' || d.record === 'AAAA') return 'The IP address this name resolves to.';
+      if (d.record === 'TXT') return 'Arbitrary text value.';
+      return 'The target hostname.';
+    },
     async loadEffectiveRoutes() {
       try { this.effectiveRoutes = (await api.routesTable()).entries || []; }
       catch (e) { this.effectiveRoutes = []; }
