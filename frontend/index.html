@@ -178,7 +178,7 @@
                       <div class="mono" style="font-size:11px;color:var(--muted)" x-show="r.description" x-text="matchSummary(r)"></div>
                     </td>
                     <td x-show="activeIface==='all'" x-text="r.interface"></td>
-                    <td x-show="settings.ipv6_enabled" x-text="r.family"></td>
+                    <td x-show="settings.ipv6_enabled" x-text="r.family==='both' ? 'ipv4+ipv6' : r.family"></td>
                     <td><span class="dir-tag" :class="r.direction==='to-firewall' ? 'dir-tofw' : 'dir-thru'" :title="'Incoming traffic to ' + (r.interface === 'any' && activeIface !== 'all' ? activeIface : r.interface) + ' going ' + (r.direction==='to-firewall' ? 'to' : 'through') + ' Firewall'" x-text="r.direction==='to-firewall' ? 'to firewall' : 'through'"></span></td>
                     <td>
                       <!-- Locked rules show their real action read-only (a locked ACCEPT like the
@@ -268,9 +268,9 @@
           <p class="section-sub">Logical name → kernel device. Everything else references the logical name.</p>
           <table class="rules">
             <thead><tr><th>Enabled</th><th>Name</th><th>Device</th><th title="Turn the DHCP client on or off for this interface. On = the interface gets its IPv4 address automatically from an upstream DHCP server, and IPv4 and Gateway are grayed out. Off = enter a static address and gateway.">DHCP</th><th title="Static IPv4 host address for this interface (no mask), e.g. 10.0.0.254, with the prefix length chosen in the pull-down. To make the interface a DHCP client instead, turn on the DHCP toggle to the left.">IPv4</th><th>Gateway</th><th>Description</th><th></th></tr></thead>
-            <tbody>
               <template x-for="(i,idx) in interfaces" :key="idx">
-                <tr>
+                <tbody>
+                <tr :class="{ 'no-bottom': settings.ipv6_enabled }">
                   <td><button class="pill" :class="i.enabled?'on':'off'" @click="i.enabled=!i.enabled" x-text="i.enabled?'on':'off'"></button></td>
                   <td><input x-model="i.name" size="6" /></td>
                   <td>
@@ -294,11 +294,38 @@
                   <td><input x-model="i.description" size="18" /></td>
                   <td><button class="btn sm danger" @click="removeRow('interfaces',idx)">✕</button></td>
                 </tr>
+                <!-- IPv6 settings sit on a second line directly under the IPv4 line:
+                     mode under DHCP, address under IPv4, gateway under Gateway. -->
+                <tr class="iface-v6" x-show="settings.ipv6_enabled">
+                  <td></td>
+                  <td></td>
+                  <td class="v6-label">IPv6</td>
+                  <td>
+                    <select class="mono" :value="ipv6Mode(i)" @change="setIpv6Mode(i,$event.target.value)"
+                            title="IPv6 addressing mode. off = no IPv6 here. SLAAC = address from a Router Advertisement. DHCPv6 = stateful DHCPv6. static = type a full IPv6 CIDR.">
+                      <option value="off">off</option>
+                      <option value="slaac">SLAAC</option>
+                      <option value="dhcp">DHCPv6</option>
+                      <option value="static">static</option>
+                    </select>
+                  </td>
+                  <td>
+                    <input x-show="isIpv6Static(i)" x-model="i.ipv6_address" size="22" class="mono" placeholder="2001:db8::1/64" title="Full IPv6 CIDR including prefix length, e.g. 2001:db8::1/64." />
+                    <input x-show="ipv6Mode(i)==='slaac' || ipv6Mode(i)==='dhcp'" :value="liveIpv6(i) || '(no address yet)'" disabled size="30" class="mono" title="Live IPv6 address learned via SLAAC/DHCPv6 (read-only). Refreshes when you open the Interfaces page." />
+                  </td>
+                  <td><input x-model="i.ipv6_gateway" :disabled="!isIpv6Static(i)" size="16" class="mono" placeholder="fe80::1" title="IPv6 default gateway (static mode only), e.g. fe80::1 or 2001:db8::fffe." /></td>
+                  <td>
+                    <button x-show="isIpv6Static(i)" class="pill" :class="i.ipv6_ra?'on':'off'" @click="i.ipv6_ra=!i.ipv6_ra"
+                            x-text="i.ipv6_ra?'RA on':'RA off'"
+                            title="Advertise this prefix on the link (Router Advertisements) so clients autoconfigure their IPv6 address via SLAAC. Static prefix only."></button>
+                  </td>
+                  <td></td>
+                </tr>
+                </tbody>
               </template>
-            </tbody>
           </table>
           <div class="row" style="margin-top:10px">
-            <button class="btn" @click="addRow('interfaces',{name:'',device:'',ipv4_address:'dhcp',ipv4_gateway:'',enabled:true,description:''})">+ Row</button>
+            <button class="btn" @click="addRow('interfaces',{name:'',device:'',ipv4_address:'dhcp',ipv4_gateway:'',ipv6_address:'',ipv6_gateway:'',ipv6_ra:false,enabled:true,description:''})">+ Row</button>
             <button class="btn primary" @click="saveResource('interfaces')">Save</button>
             <div style="flex:1"></div>
             <button class="btn" @click="autodetectInterfaces()">Populate from system NICs</button>
@@ -470,15 +497,15 @@
 
           <!-- Static routes (editable) -->
           <h3 style="margin:0 0 4px">Static routes</h3>
-          <p class="section-sub">Extra routes you add, rendered into NetworkManager.</p>
+          <p class="section-sub">Extra routes you add, rendered into NetworkManager.<span x-show="settings.ipv6_enabled"> IPv6 routes are allowed too: use an IPv6 destination CIDR and an IPv6 next-hop (the destination and gateway must be the same family).</span></p>
           <table class="rules">
             <thead><tr><th>Enabled</th><th>Destination</th><th>Gateway</th><th>Interface</th><th>Description</th><th></th></tr></thead>
             <tbody>
               <template x-for="(r,idx) in routes" :key="idx">
                 <tr>
                   <td><button class="pill" :class="r.enabled?'on':'off'" @click="r.enabled=!r.enabled" x-text="r.enabled?'on':'off'"></button></td>
-                  <td><input x-model="r.destination" size="18" class="mono" placeholder="10.0.0.0/24" /></td>
-                  <td><input x-model="r.gateway" size="16" class="mono" placeholder="10.0.0.1" /></td>
+                  <td><input x-model="r.destination" size="18" class="mono" placeholder="10.0.0.0/24" title="Destination CIDR. IPv4 like 10.0.0.0/24, or (when IPv6 is on) IPv6 like 2001:db8:beef::/48." /></td>
+                  <td><input x-model="r.gateway" size="16" class="mono" placeholder="10.0.0.1" title="Next-hop address, same family as the destination (e.g. 10.0.0.1, or 2001:db8::ff for an IPv6 route)." /></td>
                   <td>
                     <select x-model="r.interface">
                       <option value="">(any)</option>
@@ -555,13 +582,18 @@
             <select x-model="form.action"><option value="accept">Allow</option><option value="drop">Drop</option><option value="reject">Reject</option></select>
           </div>
           <div class="field" x-show="settings.ipv6_enabled"><label>Family</label>
-            <select x-model="form.family"><option value="ipv4">ipv4</option><option value="ipv6">ipv6</option><option value="any">any (deny only)</option></select>
+            <select x-model="form.family" @change="if(form.family==='both'){form.source='';form.destination=''}" title="ipv4 / ipv6 = match that family (and its address). ipv4+ipv6 = match both in one rule (no address; icmp covers ping and ping6).">
+              <option value="ipv4">ipv4</option>
+              <option value="ipv6">ipv6</option>
+              <option value="both">ipv4+ipv6</option>
+              <option value="any">any (deny only)</option>
+            </select>
           </div>
           <div class="field"><label>Protocol</label>
-            <select x-model="form.protocol"><option value="">any</option><option value="tcp">tcp</option><option value="udp">udp</option><option value="tcp_udp">tcp/udp</option><option value="icmp">icmp</option></select>
+            <select x-model="form.protocol" title="icmp follows the Family: it means ICMPv6 for an ipv6 rule, and both icmp + icmpv6 for an ipv4+ipv6 rule."><option value="">any</option><option value="tcp">tcp</option><option value="udp">udp</option><option value="tcp_udp">tcp/udp</option><option value="icmp">icmp</option></select>
           </div>
-          <div class="field mono"><label>Source (IP/CIDR, blank=any)</label><input x-model="form.source" placeholder="10.0.0.0/24" /></div>
-          <div class="field mono"><label>Destination (IP/CIDR, blank=any)</label><input x-model="form.destination" placeholder="" /></div>
+          <div class="field mono" x-show="form.family!=='both'"><label>Source (IP/CIDR, blank=any)</label><input x-model="form.source" :placeholder="form.family==='ipv6' ? '2001:db8::/64' : '10.0.0.0/24'" /></div>
+          <div class="field mono" x-show="form.family!=='both'"><label>Destination (IP/CIDR, blank=any)</label><input x-model="form.destination" :placeholder="form.family==='ipv6' ? '2001:db8::/64' : ''" /></div>
           <div class="field mono"><label>Dest port (tcp/udp)</label><input x-model="form.dest_port" placeholder="80,443 or 8000-8100" /></div>
           <div class="field"><label>State</label>
             <select x-model="form.state"><option value="">any</option><option value="new">new</option><option value="established,related">established,related</option></select>

@@ -52,9 +52,10 @@ def validate_ruleset(
                 f"rule {r.id} references interface {r.interface!r}, which is not defined "
                 f"in interfaces.csv. Known interfaces: {sorted(iface_names) or '(none)'}."
             )
-        if r.family == "ipv6" and not settings.ipv6_enabled:
+        if r.family in ("ipv6", "both") and not settings.ipv6_enabled:
+            label = "ipv4+ipv6" if r.family == "both" else "ipv6"
             raise ConfigValidationError(
-                f"rule {r.id} is family=ipv6 but IPv6 mode is off. Enable IPv6 in Settings "
+                f"rule {r.id} is family={label} but IPv6 mode is off. Enable IPv6 in Settings "
                 "first (ipv6_enabled=true), then add IPv6 rules."
             )
 

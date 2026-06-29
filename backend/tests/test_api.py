@@ -26,7 +26,9 @@ def test_auth_required(client):
 
 def test_default_rules(client):
     ids = [r["id"] for r in client.get("/api/v1/rules", headers=AUTH).json()]
-    assert ids == ["r-0001", "r-0002", "r-0099"]
+    # WAN return-traffic (r-0003) + WAN/LAN Allow All (r-0001 disabled, r-0002) +
+    # to-firewall management/icmp/dhcp (r-0005/6/7) + locked Default Deny (r-0099).
+    assert ids == ["r-0003", "r-0001", "r-0002", "r-0005", "r-0006", "r-0007", "r-0099"]
 
 
 def test_create_inserts_above_deny(client):
@@ -63,7 +65,7 @@ def test_commit_confirm_then_confirm(client):
     assert r.json()["pending_confirm"]
     assert client.post("/api/v1/config/confirm", headers=AUTH).status_code == 200
     # confirmed change stays
-    deny = [x for x in client.get("/api/v1/rules", headers=AUTH).json() if x["locked"]][0]
+    deny = [x for x in client.get("/api/v1/rules", headers=AUTH).json() if x["id"] == "r-0099"][0]
     assert deny["action"] == "reject"
 
 
@@ -75,7 +77,7 @@ def test_commit_confirm_auto_revert(client):
     r = client.post("/api/v1/config/apply", headers=AUTH, json={"message": "cc", "confirm": True})
     assert r.json()["pending_confirm"]
     time.sleep(6.5)  # let the dead-man timer fire
-    deny = [x for x in client.get("/api/v1/rules", headers=AUTH).json() if x["locked"]][0]
+    deny = [x for x in client.get("/api/v1/rules", headers=AUTH).json() if x["id"] == "r-0099"][0]
     assert deny["action"] == "drop"  # auto-reverted
 
 
@@ -110,6 +112,13 @@ def test_ssh_settings_roundtrip(client):
 def test_export_is_zip(client):
     z = client.get("/api/v1/config/export", headers=AUTH)
     assert z.status_code == 200 and z.content[:2] == b"PK"
+
+
+def test_interface_addrs_shape(client):
+    r = client.get("/api/v1/system/interface-addrs", headers=AUTH)
+    assert r.status_code == 200
+    body = r.json()
+    assert "available" in body and isinstance(body["addrs"], dict)
 
 
 def test_cookie_login(client):

@@ -119,6 +119,34 @@ def routes() -> dict:
     return {"available": True, "entries": entries}
 
 
+@router.get("/interface-addrs")
+def interface_addrs() -> dict:
+    """Live global IPv6 addresses per logical interface (read-only).
+
+    Lets the Interfaces page show the address an interface actually learned via
+    SLAAC or DHCPv6, where a static address would otherwise be typed. Link-local
+    (fe80::) addresses are skipped - only global-scope addresses are reported.
+    """
+    rc, out, _ = _run(["ip", "-json", "-6", "addr", "show"])
+    if rc != 0:
+        return {"available": False, "addrs": {}}
+    try:
+        raw = json.loads(out)
+    except json.JSONDecodeError:
+        return {"available": False, "addrs": {}}
+    dev_to_name = {i.device: i.name for i in CsvStore().load_interfaces() if i.device}
+    addrs: dict[str, list[str]] = {}
+    for link in raw:
+        name = dev_to_name.get(link.get("ifname", ""))
+        if not name:
+            continue
+        for a in link.get("addr_info", []):
+            if a.get("family") != "inet6" or a.get("scope") != "global" or not a.get("local"):
+                continue
+            addrs.setdefault(name, []).append(f"{a['local']}/{a.get('prefixlen', 64)}")
+    return {"available": True, "addrs": addrs}
+
+
 @router.get("/logs")
 def logs(lines: int = 200) -> dict:
     """Tail kernel/journald log lines emitted by rules with log=true."""

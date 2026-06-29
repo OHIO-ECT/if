@@ -68,7 +68,12 @@ def _render_rule(rule: Rule, dev_map: dict[str, str]) -> str:
         if rule.dest_port:
             tokens.append(_render_ports("th", rule.dest_port))
     elif rule.protocol == "icmp":
-        tokens.append("meta l4proto ipv6-icmp" if rule.family == "ipv6" else "meta l4proto icmp")
+        if rule.family == "ipv6":
+            tokens.append("meta l4proto ipv6-icmp")
+        elif rule.family == "both":
+            tokens.append("meta l4proto { icmp, ipv6-icmp }")
+        else:
+            tokens.append("meta l4proto icmp")
 
     if rule.state:
         tokens.append(f"ct state {rule.state}")

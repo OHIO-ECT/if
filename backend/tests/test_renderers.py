@@ -1,7 +1,7 @@
 """Golden-file tests for the pure renderers."""
 
 from izzy import config
-from izzy.models import DhcpScope, Interface, NatMasq, PortForward, Rule, Settings
+from izzy.models import DhcpScope, Interface, NatMasq, PortForward, Route, Rule, Settings
 from izzy.renderers import render_dnsmasq, render_networkmanager, render_nft, render_sshd
 from izzy.store import CsvStore
 
@@ -20,8 +20,8 @@ def test_nft_golden_default_tree():
         "table inet izzy {\n"
         "\tchain forward {\n"
         "\t\ttype filter hook forward priority 0; policy accept;\n"
-        '\t\tiifname "ens3" meta nfproto ipv4 ct state established,related counter accept comment "r-0003"  # Allow established/related (return traffic)\n'
-        '\t\tiifname "ens4" meta nfproto ipv4 counter accept comment "r-0002"  # Allow All\n'
+        '\t\tiifname "eth0" meta nfproto ipv4 ct state established,related counter accept comment "r-0003"  # Allow established/related (return traffic)\n'
+        '\t\tiifname "eth1" meta nfproto ipv4 counter accept comment "r-0002"  # Allow All\n'
         '\t\tcounter drop comment "r-0099"  # Default Deny\n'
         "\t}\n"
         "\n"
@@ -29,15 +29,15 @@ def test_nft_golden_default_tree():
         "\t\ttype filter hook input priority 0; policy accept;\n"
         '\t\tiif "lo" accept\n'
         "\t\tct state established,related accept\n"
-        '\t\tiifname "ens4" meta nfproto ipv4 counter accept comment "r-0005"  # Management (LAN to firewall)\n'
-        '\t\tiifname "ens3" meta nfproto ipv4 meta l4proto icmp counter accept comment "r-0006"  # Allow ping to firewall\n'
-        '\t\tiifname "ens3" meta nfproto ipv4 udp dport 68 counter accept comment "r-0007"  # DHCP client\n'
+        '\t\tiifname "eth1" meta nfproto ipv4 counter accept comment "r-0005"  # Management (LAN to firewall)\n'
+        '\t\tiifname "eth0" meta nfproto ipv4 meta l4proto icmp counter accept comment "r-0006"  # Allow ping to firewall\n'
+        '\t\tiifname "eth0" meta nfproto ipv4 udp dport 68 counter accept comment "r-0007"  # DHCP client\n'
         '\t\tcounter drop comment "r-0099"  # Default Deny\n'
         "\t}\n"
         "\n"
         "\tchain postrouting {\n"
         "\t\ttype nat hook postrouting priority srcnat; policy accept;\n"
-        '\t\tmeta nfproto ipv4 oifname "ens3" ip saddr 10.0.0.0/24 counter masquerade comment "nat"\n'
+        '\t\tmeta nfproto ipv4 oifname "eth0" ip saddr 10.0.0.0/24 counter masquerade comment "nat"\n'
         "\t}\n"
         "}\n"
     )
@@ -102,6 +102,24 @@ def test_nft_complex_rule_tokens():
     assert line.index("counter") < line.index("drop comment")
 
 
+def test_nft_both_family_matches_v4_and_v6():
+    ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.1/24")]
+    deny = Rule(id="r-0099", interface="any", family="any", action="drop", locked=True)
+    # icmp + both -> dual l4proto set (ping and ping6), and NO nfproto filter.
+    icmp = Rule(id="r-1", interface="LAN", family="both", action="accept", protocol="icmp")
+    line = [l for l in render_nft([icmp, deny], ifaces, Settings(ipv6_enabled=True)).splitlines()
+            if 'comment "r-1"' in l][0]
+    assert "meta nfproto" not in line
+    assert "meta l4proto { icmp, ipv6-icmp }" in line
+    # tcp/22 + both -> one rule, both families, no nfproto.
+    ssh = Rule(id="r-2", interface="LAN", family="both", action="accept",
+               protocol="tcp", dest_port="22")
+    line2 = [l for l in render_nft([ssh, deny], ifaces, Settings(ipv6_enabled=True)).splitlines()
+             if 'comment "r-2"' in l][0]
+    assert "meta nfproto" not in line2
+    assert "tcp dport 22" in line2
+
+
 def test_nft_disabled_rules_omitted():
     ifaces = [Interface(name="LAN", device="ens4", ipv4_address="10.0.0.1/24")]
     rules = [
@@ -119,7 +137,22 @@ def test_dnsmasq_render():
     assert "dhcp-option=tag:lan0,option:router,10.0.0.254" in out
     assert "server=8.8.8.8" in out
     assert "address=/ducky.lab/10.0.0.5" in out
-    assert "interface=ens4" in out
+    assert "interface=eth1" in out
+
+
+def test_dnsmasq_ipv6_ra_slaac():
+    ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24",
+                        ipv6_address="2001:db8::1/64", ipv6_ra=True)]
+    out = render_dnsmasq([], [], ifaces, Settings(ipv6_enabled=True))
+    # RA + a constructor SLAAC range, and dnsmasq listens on the interface.
+    assert "enable-ra" in out
+    assert "dhcp-range=::,constructor:eth1,ra-only" in out
+    assert "interface=eth1" in out
+    # No RA when IPv6 is off.
+    assert "enable-ra" not in render_dnsmasq([], [], ifaces, Settings(ipv6_enabled=False))
+    # No RA on a slaac/dhcp client (it has no prefix of its own to advertise).
+    client = [Interface(name="WAN", device="eth0", ipv6_address="slaac", ipv6_ra=True)]
+    assert "constructor" not in render_dnsmasq([], [], client, Settings(ipv6_enabled=True))
 
 
 def test_dnsmasq_multi_dns():
@@ -170,7 +203,47 @@ def test_networkmanager_render():
     lan = files["izzy-lan.nmconnection"]
     # WAN is dhcp -> method=auto; LAN is a static CIDR -> method=manual.
     assert "method=auto" in wan
-    assert "interface-name=ens3" in wan
+    assert "interface-name=eth0" in wan
     assert "id=izzy-wan" in wan
     assert "method=manual" in lan
     assert "address1=10.0.0.254/24" in lan
+    # IPv6 is off by default -> every link is method=ignore.
+    assert "[ipv6]\nmethod=ignore" in wan
+    assert "[ipv6]\nmethod=ignore" in lan
+
+
+def test_networkmanager_ipv6_routes_in_ipv6_section():
+    ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24",
+                        ipv6_address="2001:db8::1/64")]
+    routes = [
+        Route(destination="192.168.50.0/24", gateway="10.0.0.1", interface="LAN"),
+        Route(destination="2001:db8:beef::/48", gateway="2001:db8::ff", interface="LAN"),
+    ]
+    out = render_networkmanager(ifaces, routes, Settings(ipv6_enabled=True))["izzy-lan.nmconnection"]
+    v4_block, v6_block = out.split("[ipv6]")
+    # The IPv4 route stays in the [ipv4] section; the IPv6 route lands in [ipv6].
+    assert "route1=192.168.50.0/24,10.0.0.1" in v4_block
+    assert "route1=192.168.50.0/24,10.0.0.1" not in v6_block
+    assert "route1=2001:db8:beef::/48,2001:db8::ff" in v6_block
+    # With IPv6 off, the v6 route is not emitted at all.
+    off = render_networkmanager(ifaces, routes, Settings(ipv6_enabled=False))["izzy-lan.nmconnection"]
+    assert "2001:db8:beef::/48" not in off
+
+
+def test_networkmanager_ipv6_modes():
+    ifaces = [
+        Interface(name="WAN", device="eth0", ipv4_address="dhcp", ipv6_address="slaac"),
+        Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24",
+                  ipv6_address="2001:db8::1/64", ipv6_gateway="2001:db8::ffff"),
+        Interface(name="OPT1", device="eth2", ipv4_address="dhcp", ipv6_address="dhcp"),
+    ]
+    on = render_networkmanager(ifaces, [], Settings(ipv6_enabled=True))
+    wan, lan, opt = on["izzy-wan.nmconnection"], on["izzy-lan.nmconnection"], on["izzy-opt1.nmconnection"]
+    # slaac -> method=auto, static CIDR -> method=manual + address1 + gateway, dhcp -> method=dhcp.
+    assert "[ipv6]\nmethod=auto" in wan
+    assert "[ipv6]\nmethod=manual\naddress1=2001:db8::1/64\ngateway=2001:db8::ffff" in lan
+    assert "[ipv6]\nmethod=dhcp" in opt
+    # The ipv6_enabled gate: with IPv6 off, the same interfaces fall back to ignore.
+    off = render_networkmanager(ifaces, [], Settings(ipv6_enabled=False))
+    assert "[ipv6]\nmethod=ignore" in off["izzy-wan.nmconnection"]
+    assert "address1=2001:db8::1/64" not in off["izzy-lan.nmconnection"]

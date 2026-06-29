@@ -2,19 +2,29 @@
 
 Returns a dict of {filename: content}; the apply step writes each into the
 NetworkManager system-connections directory at mode 0600 (NM refuses to load a
-world-readable keyfile), reloads, then activates the connection. Addressing is
-DHCP (method=auto) or a static CIDR (method=manual); static routes from
-routes.csv are attached to the interface they name.
+world-readable keyfile), reloads, then activates the connection. IPv4 addressing
+is DHCP (method=auto) or a static CIDR (method=manual). IPv6 follows the
+ipv6_enabled setting: when off, every link is method=ignore; when on, each
+interface's ipv6_address selects SLAAC (method=auto), DHCPv6 (method=dhcp), or a
+static CIDR (method=manual). Static routes from routes.csv are attached to the
+interface they name.
 """
 
 from __future__ import annotations
 
-from ..models import Interface, Route
+import ipaddress
+
+from ..models import Interface, Route, Settings
+
+
+def _route_version(route: Route) -> int:
+    return ipaddress.ip_network(route.destination, strict=False).version
 
 
 def render_networkmanager(
     interfaces: list[Interface],
     routes: list[Route],
+    settings: Settings | None = None,
 ) -> dict[str, str]:
     files: dict[str, str] = {}
 
@@ -55,12 +65,38 @@ def render_networkmanager(
         if iface.ipv4_gateway and manual:
             lines.append(f"gateway={iface.ipv4_gateway}")
 
-        # Static routes for this interface, numbered from 1 (dest/prefix,next-hop).
-        for n, r in enumerate(routes_by_iface.get(iface.name, []), start=1):
+        # Static routes split by family: IPv4 routes belong in [ipv4], IPv6 routes
+        # in [ipv6] below (NM rejects a v6 route placed in the v4 section).
+        iface_routes = routes_by_iface.get(iface.name, [])
+        v4_routes = [r for r in iface_routes if _route_version(r) == 4]
+        v6_routes = [r for r in iface_routes if _route_version(r) == 6]
+        for n, r in enumerate(v4_routes, start=1):
             lines.append(f"route{n}={r.destination},{r.gateway}")
 
-        # This teaching firewall is IPv4-focused; do not let NM auto-manage IPv6.
-        lines += ["", "[ipv6]", "method=ignore"]
+        # IPv6: gated by the ipv6_enabled setting. When off (or no IPv6 is
+        # configured on this link) NM leaves IPv6 alone (method=ignore). When on,
+        # the ipv6_address picks the mode: 'slaac' -> RA/SLAAC (method=auto),
+        # 'dhcp' -> stateful DHCPv6 (method=dhcp), or a CIDR -> static (manual).
+        ipv6_on = settings.ipv6_enabled if settings else False
+        v6 = (iface.ipv6_address or "").strip()
+        lines += ["", "[ipv6]"]
+        if not ipv6_on or not v6:
+            lines.append("method=ignore")
+        elif v6 == "slaac":
+            lines.append("method=auto")
+        elif v6 == "dhcp":
+            lines.append("method=dhcp")
+        else:
+            lines.append("method=manual")
+            lines.append(f"address1={v6}")
+            if iface.ipv6_gateway:
+                lines.append(f"gateway={iface.ipv6_gateway}")
+
+        # IPv6 static routes, numbered from 1 in the [ipv6] section, only when
+        # IPv6 is enabled (off => the v6 routes are inert, so don't emit them).
+        if ipv6_on:
+            for n, r in enumerate(v6_routes, start=1):
+                lines.append(f"route{n}={r.destination},{r.gateway}")
 
         content = "\n".join(lines).rstrip("\n") + "\n"
         files[f"{conn_id}.nmconnection"] = content

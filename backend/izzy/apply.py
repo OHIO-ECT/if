@@ -103,8 +103,8 @@ class Engine:
     def render(self, bundle: ConfigBundle) -> Rendered:
         return Rendered(
             nft=render_nft(bundle.rules, bundle.interfaces, bundle.settings, bundle.portforwards, bundle.natmasq),
-            dnsmasq=render_dnsmasq(bundle.dhcp, bundle.dns, bundle.interfaces),
-            networkmanager=render_networkmanager(bundle.interfaces, bundle.routes),
+            dnsmasq=render_dnsmasq(bundle.dhcp, bundle.dns, bundle.interfaces, bundle.settings),
+            networkmanager=render_networkmanager(bundle.interfaces, bundle.routes, bundle.settings),
         )
 
     # --- dry-check + live apply --------------------------------------------

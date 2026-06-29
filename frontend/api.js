@@ -68,6 +68,7 @@ export const api = {
   conntrack: () => req("GET", "/system/conntrack"),
   logs: () => req("GET", "/system/logs"),
   routesTable: () => req("GET", "/system/routes"),
+  interfaceAddrs: () => req("GET", "/system/interface-addrs"),
   status: () => req("GET", "/system/status"),
 
   // lifecycle

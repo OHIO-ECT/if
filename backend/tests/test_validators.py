@@ -5,6 +5,7 @@ import pytest
 from izzy.models import (
     ConfigValidationError,
     Interface,
+    Route,
     Rule,
     Settings,
     validate_ruleset,
@@ -49,6 +50,47 @@ def test_ipv6_rule_rejected_when_mode_off():
 def test_ipv6_rule_allowed_when_mode_on():
     rules = [Rule(id="r-1", interface="LAN", family="ipv6", action="accept"), _deny()]
     validate_ruleset(rules, _ifaces(), Settings(ipv6_enabled=True))  # no raise
+
+
+def test_interface_ipv6_modes_accepted():
+    # The keywords, a static CIDR, and empty are all valid ipv6_address values.
+    for v6 in ("", "slaac", "dhcp", "2001:db8::1/64"):
+        Interface(name="LAN", device="eth1", ipv6_address=v6)
+    Interface(name="LAN", device="eth1", ipv6_address="2001:db8::1/64",
+              ipv6_gateway="2001:db8::ffff")
+
+
+def test_interface_ipv4_in_ipv6_field_rejected():
+    with pytest.raises(ValueError, match="must be an IPv6"):
+        Interface(name="LAN", device="eth1", ipv6_address="10.0.0.1/24")
+
+
+def test_interface_ipv4_ipv6_gateway_rejected():
+    with pytest.raises(ValueError, match="must be an IPv6"):
+        Interface(name="LAN", device="eth1", ipv6_address="2001:db8::1/64",
+                  ipv6_gateway="10.0.0.1")
+
+
+def test_route_v6_dest_v4_gateway_rejected():
+    with pytest.raises(ValueError, match="same IP family"):
+        Route(destination="2001:db8::/48", gateway="10.0.0.1")
+
+
+def test_route_same_family_accepted():
+    Route(destination="192.168.0.0/24", gateway="10.0.0.1")     # both v4
+    Route(destination="2001:db8::/48", gateway="2001:db8::ff")  # both v6
+
+
+def test_both_family_rejects_address():
+    with pytest.raises(ValueError, match="single-family address"):
+        Rule(id="r-1", interface="LAN", family="both", action="accept", source="10.0.0.0/24")
+
+
+def test_both_family_gated_on_ipv6():
+    rules = [Rule(id="r-1", interface="LAN", family="both", action="accept", protocol="icmp"), _deny()]
+    with pytest.raises(ConfigValidationError, match="IPv6 mode is off"):
+        validate_ruleset(rules, _ifaces(), Settings(ipv6_enabled=False))
+    validate_ruleset(rules, _ifaces(), Settings(ipv6_enabled=True))  # no raise when on
 
 
 def test_deny_must_be_last():

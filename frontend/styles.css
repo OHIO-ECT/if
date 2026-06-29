@@ -226,6 +226,11 @@ table.rules tr.disabled td.rule-order { opacity: 1; }
 table.rules tr.disabled td.rule-actions { opacity: 1; }
 /* A disabled input (e.g. IPv4/Gateway while the DHCP client is on) reads as grayed out. */
 table.rules input:disabled, table.rules select:disabled { opacity: .45; cursor: not-allowed; }
+/* Interfaces page: the IPv6 line tucks directly under its IPv4 line (no divider
+   between them), with one divider under the pair (kept on the IPv6 row). */
+table.rules tr.no-bottom td { border-bottom: 0; }
+table.rules tr.iface-v6 td { padding-top: 0; }
+table.rules tr.iface-v6 td.v6-label { text-align: right; color: var(--muted); font-size: 11px; text-transform: uppercase; }
 /* Compact prefix-length (/NN) pull-down that sits next to its address box. */
 select.mask { width: 62px; margin-left: 4px; }
 .mono { font-family: var(--mono); }

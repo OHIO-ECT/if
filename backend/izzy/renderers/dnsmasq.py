@@ -2,19 +2,22 @@
 
 One daemon serves both DHCP and DNS. Each DHCP scope is tagged by its interface so
 per-scope router/DNS options apply only to that range. DNS upstreams become
-`server=` lines and static hosts become `address=/name/ip` records.
+`server=` lines and static hosts become `address=/name/ip` records. When IPv6 is
+enabled, an interface flagged ipv6_ra also gets Router Advertisements (SLAAC) so
+clients on that link autoconfigure from the interface's static prefix.
 """
 
 from __future__ import annotations
 
 from .. import config
-from ..models import DhcpScope, DnsEntry, Interface
+from ..models import DhcpScope, DnsEntry, Interface, Settings
 
 
 def render_dnsmasq(
     dhcp: list[DhcpScope],
     dns: list[DnsEntry],
     interfaces: list[Interface],
+    settings: Settings | None = None,
 ) -> str:
     dev_map = {i.name: i.device for i in interfaces}
 
@@ -59,10 +62,34 @@ def render_dnsmasq(
             scope_lines.append(f"dhcp-option=tag:{tag},option:dns-server,{scope.dns}")
         scope_lines.append("")
 
+    # --- IPv6 Router Advertisements (SLAAC) ----------------------------------
+    # For each RA-enabled interface with a STATIC v6 prefix (a slaac/dhcp client
+    # has no prefix of its own to hand out), dnsmasq sends RAs and tells clients
+    # to SLAAC from that prefix (constructor) with no DHCPv6 (ra-only).
+    ipv6_on = settings.ipv6_enabled if settings else False
+    ra_lines: list[str] = []
+    if ipv6_on:
+        for iface in interfaces:
+            if not (iface.enabled and iface.ipv6_ra):
+                continue
+            v6 = (iface.ipv6_address or "").strip()
+            if v6 in ("", "slaac", "dhcp"):
+                continue
+            if iface.device not in served:
+                served.append(iface.device)
+            ra_lines.append(f"# IPv6 RA / SLAAC: {iface.name} ({v6})")
+            ra_lines.append(f"dhcp-range=::,constructor:{iface.device},ra-only")
+            ra_lines.append("")
+
+    # enable-ra is global; emit it once before the interface list when any RA range exists.
+    if ra_lines:
+        lines.append("enable-ra")
+        lines.append("")
     for device in served:
         lines.append(f"interface={device}")
     if served:
         lines.append("")
     lines.extend(scope_lines)
+    lines.extend(ra_lines)
 
     return "\n".join(lines).rstrip("\n") + "\n"

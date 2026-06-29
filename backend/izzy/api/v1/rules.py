@@ -58,7 +58,7 @@ def _deny_index(rules: list[Rule]) -> int:
 class RuleCreate(BaseModel):
     interface: str
     direction: Literal["through", "to-firewall"] = "through"
-    family: Literal["ipv4", "ipv6", "any"] = "ipv4"
+    family: Literal["ipv4", "ipv6", "both", "any"] = "ipv4"
     action: Literal["accept", "drop", "reject"]
     source: str = ""
     destination: str = ""
@@ -74,7 +74,7 @@ class RuleCreate(BaseModel):
 class RuleUpdate(BaseModel):
     interface: Optional[str] = None
     direction: Optional[Literal["through", "to-firewall"]] = None
-    family: Optional[Literal["ipv4", "ipv6", "any"]] = None
+    family: Optional[Literal["ipv4", "ipv6", "both", "any"]] = None
     action: Optional[Literal["accept", "drop", "reject"]] = None
     source: Optional[str] = None
     destination: Optional[str] = None

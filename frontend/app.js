@@ -37,6 +37,7 @@ function izzyApp() {
     natmasq: [],
     routes: [],
     devices: [],
+    liveV6: {},  // logical interface name -> [live global IPv6 CIDRs] (SLAAC/DHCPv6)
     // Prefix lengths for the mask pull-downs, /32 first down to /1.
     prefixes: Array.from({ length: 32 }, (_, k) => 32 - k),
 
@@ -377,8 +378,12 @@ function izzyApp() {
       this[kind] = await api[kind]();
       if (kind === "interfaces") {
         try { this.devices = await api.deviceList(); } catch (e) { this.devices = []; }
+        try { this.liveV6 = (await api.interfaceAddrs()).addrs || {}; } catch (e) { this.liveV6 = {}; }
       }
     },
+    // First live global IPv6 address (CIDR) the interface learned via SLAAC/DHCPv6,
+    // keyed by logical name; '' when none yet (or in dev mode where ip is unavailable).
+    liveIpv6(i) { return (this.liveV6[i.name] || [])[0] || ''; },
     // Devices selectable for row `idx`: all kernel NICs minus those already
     // chosen by OTHER rows (so a device can't be assigned to two interfaces).
     devicesFor(idx) {
@@ -405,6 +410,37 @@ function izzyApp() {
     // DHCP client toggle for an interface: stored as ipv4_address === 'dhcp'.
     isDhcp(i) { return (i.ipv4_address || '').trim().toLowerCase() === 'dhcp'; },
     toggleDhcp(i) { i.ipv4_address = this.isDhcp(i) ? '' : 'dhcp'; },
+
+    // IPv6 addressing mode for an interface, derived from ipv6_address:
+    // '' = off, 'slaac' / 'dhcp' = the auto modes, a CIDR = static. A chosen
+    // 'static' with no address yet has nothing in ipv6_address, so a transient
+    // _v6mode remembers the choice (like _pfx for CIDR) - otherwise picking static
+    // would snap straight back to 'off' before the address box appears. saveResource
+    // strips underscore keys before the PUT.
+    ipv6Mode(i) {
+      const v = (i.ipv6_address || '').trim().toLowerCase();
+      if (v === 'slaac' || v === 'dhcp') return v;
+      if (v !== '') return 'static';      // a real CIDR
+      return i._v6mode || 'off';          // empty: fall back to the remembered choice
+    },
+    isIpv6Static(i) { return this.ipv6Mode(i) === 'static'; },
+    // Switching modes rewrites ipv6_address: the auto modes store their keyword,
+    // 'off' clears it, and 'static' clears any leftover keyword so the CIDR box
+    // starts empty (the user then types a full 2001:db8::1/64). _v6mode keeps the
+    // dropdown on the chosen mode even while the static address is still blank.
+    setIpv6Mode(i, mode) {
+      if (mode === 'slaac' || mode === 'dhcp') {
+        i.ipv6_address = mode;
+      } else if (mode === 'static') {
+        const v = (i.ipv6_address || '').trim().toLowerCase();
+        if (v === 'slaac' || v === 'dhcp') i.ipv6_address = '';  // drop keyword; keep a real CIDR
+      } else {
+        i.ipv6_address = '';
+      }
+      i._v6mode = mode;
+      // Gateway and RA only apply to a static prefix; clear them otherwise.
+      if (mode !== 'static') { i.ipv6_gateway = ''; i.ipv6_ra = false; }
+    },
 
     // Split/combine a CIDR (e.g. "10.0.0.0/24") across an address text box and a
     // prefix-length pull-down. Shared by Interfaces (ipv4_address) and NAT (network).

@@ -80,7 +80,10 @@ class Rule(CsvModel):
     # "to-firewall" = input chain (traffic addressed TO the box itself: management,
     # the box's own services). Lets anti-lockout be a real, visible rule.
     direction: Literal["through", "to-firewall"] = "through"
-    family: Literal["ipv4", "ipv6", "any"] = "ipv4"
+    # "both" matches IPv4 and IPv6 together in one accept rule (no nfproto filter,
+    # icmp -> { icmp, ipv6-icmp }); it can't carry a single-family address. "any"
+    # stays reserved for the locked Default Deny.
+    family: Literal["ipv4", "ipv6", "both", "any"] = "ipv4"
     action: Literal["accept", "drop", "reject"]
     source: str = ""
     destination: str = ""
@@ -132,6 +135,12 @@ class Rule(CsvModel):
             if not value:
                 continue
             version = _addr_version(value, column)
+            if self.family == "both":
+                raise ValueError(
+                    f"this rule is family=ipv4+ipv6 but its {column!r} ({value}) is a "
+                    f"single-family address. A combined rule can't carry an address: pick "
+                    f"ipv4 or ipv6 to match an address, or leave {column} blank."
+                )
             if self.family == "ipv4" and version == 6:
                 raise ValueError(
                     f"this rule is family=ipv4 but its {column!r} ({value}) is an IPv6 "
@@ -158,12 +167,23 @@ class Rule(CsvModel):
 
 
 class Interface(CsvModel):
-    CSV_COLUMNS = ["name", "device", "ipv4_address", "ipv4_gateway", "enabled", "description"]
+    CSV_COLUMNS = [
+        "name", "device", "ipv4_address", "ipv4_gateway",
+        "ipv6_address", "ipv6_gateway", "ipv6_ra", "enabled", "description",
+    ]
 
     name: str
     device: str
     ipv4_address: str = "dhcp"
     ipv4_gateway: str = ""
+    # IPv6 mirrors IPv4 but adds two auto modes: '' = no IPv6 on this link,
+    # 'slaac' = address from a Router Advertisement (NM method=auto), 'dhcp' =
+    # stateful DHCPv6 (NM method=dhcp), or a CIDR like 2001:db8::1/64 = static.
+    ipv6_address: str = ""
+    ipv6_gateway: str = ""
+    # Advertise this interface's static IPv6 prefix via Router Advertisements so
+    # clients autoconfigure (SLAAC). Only meaningful with a static ipv6_address.
+    ipv6_ra: bool = False
     enabled: bool = True
     description: str = ""
 
@@ -189,6 +209,39 @@ class Interface(CsvModel):
                 ipaddress.ip_address(v)
             except ValueError:
                 raise ValueError(f"'ipv4_gateway' must be a bare IP address (got {v!r}).")
+        return v
+
+    @field_validator("ipv6_address")
+    @classmethod
+    def _check_ipv6_address(cls, v: str) -> str:
+        if v in ("", "slaac", "dhcp"):
+            return v
+        try:
+            net = ipaddress.ip_network(v, strict=False)
+        except ValueError:
+            raise ValueError(
+                f"'ipv6_address' must be an IPv6 CIDR like 2001:db8::1/64, the literal "
+                f"'slaac' or 'dhcp', or empty (got {v!r})."
+            )
+        if net.version != 6:
+            raise ValueError(
+                f"'ipv6_address' must be an IPv6 CIDR, not IPv4 (got {v!r}). Use the "
+                f"'ipv4_address' field for IPv4."
+            )
+        return v
+
+    @field_validator("ipv6_gateway")
+    @classmethod
+    def _check_ipv6_gateway(cls, v: str) -> str:
+        if v:
+            try:
+                addr = ipaddress.ip_address(v)
+            except ValueError:
+                raise ValueError(f"'ipv6_gateway' must be a bare IPv6 address (got {v!r}).")
+            if addr.version != 6:
+                raise ValueError(
+                    f"'ipv6_gateway' must be an IPv6 address, not IPv4 (got {v!r})."
+                )
         return v
 
 
@@ -280,6 +333,17 @@ class Route(CsvModel):
         except ValueError:
             raise ValueError(f"route 'gateway' must be a bare IP (got {v!r}).")
         return v
+
+    @model_validator(mode="after")
+    def _check_families_agree(self) -> "Route":
+        # A v6 prefix cannot be reached through a v4 next-hop (and vice versa);
+        # NetworkManager would reject the keyfile, so catch it as a teaching error.
+        if _addr_version(self.destination, "destination") != _addr_version(self.gateway, "gateway"):
+            raise ValueError(
+                f"route destination {self.destination!r} and gateway {self.gateway!r} must be "
+                f"the same IP family (both IPv4 or both IPv6)."
+            )
+        return self
 
 
 class PortForward(CsvModel):

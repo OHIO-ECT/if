@@ -1,3 +1,3 @@
-name,device,ipv4_address,ipv4_gateway,enabled,description
-WAN,eth0,dhcp,,true,Uplink
-LAN,eth1,10.0.0.254/24,,true,Internal network
+name,device,ipv4_address,ipv4_gateway,ipv6_address,ipv6_gateway,ipv6_ra,enabled,description
+WAN,eth0,dhcp,,,,false,true,Uplink
+LAN,eth1,10.0.0.254/24,,,,false,true,Internal network
