@@ -6,7 +6,7 @@ function izzyApp() {
     ready: false,
     authed: false,
     user: "",
-    loginUser: "itsclass",
+    loginUser: "",
     loginPass: "",
     loginError: "",
 
