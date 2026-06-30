@@ -52,6 +52,18 @@ def test_ipv6_rule_allowed_when_mode_on():
     validate_ruleset(rules, _ifaces(), Settings(ipv6_enabled=True))  # no raise
 
 
+def test_locked_both_rule_allowed_when_ipv6_off():
+    # The locked anti-lockout management rule ships family=both so v6 management survives an
+    # IPv4 teardown (U14). It is exempt from the "both needs IPv6 on" gate - it renders with
+    # no nfproto, so it still matches v4 while IPv6 is off. A NON-locked both rule still fails.
+    mgmt = Rule(id="r-0005", interface="LAN", direction="to-firewall", family="both",
+                action="accept", protocol="tcp", dest_port="80", locked=True)
+    validate_ruleset([mgmt, _deny()], _ifaces(), Settings(protocol_mode="ipv4"))  # no raise
+    student = Rule(id="r-0050", interface="LAN", direction="through", family="both", action="accept")
+    with pytest.raises(ConfigValidationError, match="IPv6 mode is off"):
+        validate_ruleset([student, _deny()], _ifaces(), Settings(protocol_mode="ipv4"))
+
+
 def test_interface_ipv6_modes_accepted():
     # The keywords, a static CIDR, and empty are all valid ipv6_address values.
     for v6 in ("", "slaac", "dhcp", "2001:db8::1/64"):

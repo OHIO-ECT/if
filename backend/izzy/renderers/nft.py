@@ -113,6 +113,10 @@ def render_nft(
     """Render the full ruleset. Only enabled rules are emitted, in CSV order."""
     dev_map = interface_device_map(interfaces)
     ipv6_on = settings.ipv6_enabled if settings else False
+    # IPv4 is torn down in IPv6-only mode (ipv4_enabled false): v4 rules / NAT / port-forwards
+    # are suppressed below so the firewall stops emitting IPv4 entirely. Defaults to True
+    # (a None settings = dev/test path keeps v4).
+    ipv4_on = settings.ipv4_enabled if settings else True
     # NPTv6 (stateless 1:1 IPv6 prefix translation) renders only when IPv6 is in scope.
     npts = [n for n in (nptv6 or []) if n.enabled] if ipv6_on else []
 
@@ -132,9 +136,10 @@ def render_nft(
         dev = dev_map.get(n.interface, n.interface)
         return (f'{TAB}{TAB}iifname "{dev}" ip6 daddr {n.internal_prefix} '
                 f'counter accept comment "nptv6-fwd"')
-    # IPv6 NAT only renders when IPv6 is in scope (otherwise a v6 forward/masquerade
-    # would be inert); v4 always renders.
-    pfs = [p for p in (portforwards or []) if p.enabled and (ipv6_on or not _is_v6_addr(p.internal_ip))]
+    # A port-forward renders only when its family is in scope: a v6 forward needs IPv6 on,
+    # a v4 forward needs IPv4 on (so IPv6-only mode drops the v4 forwards too).
+    pfs = [p for p in (portforwards or []) if p.enabled
+           and (ipv6_on if _is_v6_addr(p.internal_ip) else ipv4_on)]
 
     def _pf_dnat(p: PortForward) -> str:
         dev = dev_map.get(p.interface, p.interface)
@@ -160,6 +165,12 @@ def render_nft(
                 f'{p.protocol} dport {_pf_ports(p)} counter accept comment "pf-fwd"')
 
     enabled = [r for r in rules if r.enabled]
+    # IPv6-only mode (ipv4 off): stop emitting IPv4-family rules - they are inert once the
+    # box has no v4 address, and "stop emitting IPv4" is the point. family=both/any/ipv6
+    # rules still render, so the anti-lockout management (the LAN web rule ships family=both)
+    # and the Default Deny survive, keeping the box manageable over IPv6.
+    if not ipv4_on:
+        enabled = [r for r in enabled if r.family != "ipv4"]
     # The locked Default Deny (interface=any) terminates BOTH chains; any other locked
     # rule (e.g. the LAN anti-lockout allow) is a normal direction-grouped rule.
     deny = [r for r in enabled if r.locked and r.interface == "any"]
@@ -245,8 +256,8 @@ def render_nft(
             v6 = _is_v6_net(m.network)
             if v6 and not (ipv6_on and nat6_on):
                 continue            # NAT66 master off, or IPv6 out of scope
-            if not v6 and not nat_on:
-                continue            # IPv4 masquerade master off
+            if not v6 and (not nat_on or not ipv4_on):
+                continue            # IPv4 masquerade master off, or IPv4 torn down (v6-only)
             nfproto, saddr, comment = ("ipv6", "ip6 saddr", "nat6") if v6 else ("ipv4", "ip saddr", "nat")
             masq_lines.append(f'{TAB}{TAB}meta nfproto {nfproto} oifname "{wan_dev}" {saddr} '
                               f'{m.network} counter masquerade comment "{comment}"')

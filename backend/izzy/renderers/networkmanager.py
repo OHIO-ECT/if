@@ -50,8 +50,15 @@ def render_networkmanager(
             "[ipv4]",
         ]
 
+        # IPv6-only mode (ipv4_enabled false) tears IPv4 down on every link: method=disabled
+        # means NM removes any v4 address, so the box truly stops using IPv4. Management then
+        # rides IPv6 (the anti-lockout web rule ships family=both). Defaults to on when there
+        # is no settings object (dev/test path).
+        ipv4_on = settings.ipv4_enabled if settings else True
         manual = iface.ipv4_address not in ("", "dhcp")
-        if iface.ipv4_address == "dhcp":
+        if not ipv4_on:
+            lines.append("method=disabled")
+        elif iface.ipv4_address == "dhcp":
             lines.append("method=auto")
         elif manual:
             lines.append("method=manual")
@@ -63,16 +70,18 @@ def render_networkmanager(
 
         # Default gateway. NM only accepts an explicit gateway with method=manual;
         # under DHCP the gateway is learned from the lease.
-        if iface.ipv4_gateway and manual:
+        if ipv4_on and iface.ipv4_gateway and manual:
             lines.append(f"gateway={iface.ipv4_gateway}")
 
         # Static routes split by family: IPv4 routes belong in [ipv4], IPv6 routes
-        # in [ipv6] below (NM rejects a v6 route placed in the v4 section).
+        # in [ipv6] below (NM rejects a v6 route placed in the v4 section). v4 routes
+        # only when IPv4 is in scope.
         iface_routes = routes_by_iface.get(iface.name, [])
         v4_routes = [r for r in iface_routes if _route_version(r) == 4]
         v6_routes = [r for r in iface_routes if _route_version(r) == 6]
-        for n, r in enumerate(v4_routes, start=1):
-            lines.append(f"route{n}={r.destination},{r.gateway}")
+        if ipv4_on:
+            for n, r in enumerate(v4_routes, start=1):
+                lines.append(f"route{n}={r.destination},{r.gateway}")
 
         # IPv6: gated by the ipv6_enabled setting. When off (or no IPv6 is
         # configured on this link) NM leaves IPv6 alone (method=ignore). When on,

@@ -29,7 +29,7 @@ def test_nft_golden_default_tree():
         "\t\ttype filter hook input priority 0; policy accept;\n"
         '\t\tiif "lo" accept\n'
         "\t\tct state established,related accept\n"
-        '\t\tiifname "eth1" meta nfproto ipv4 tcp dport 80 counter accept comment "r-0005"  # Anti-Lockout HTTP Rule (LAN to Firewall)\n'
+        '\t\tiifname "eth1" tcp dport 80 counter accept comment "r-0005"  # Anti-Lockout HTTP Rule (LAN to Firewall)\n'
         '\t\tiifname "eth0" meta nfproto ipv4 meta l4proto icmp counter accept comment "r-0006"  # Allow ping to firewall\n'
         '\t\tiifname "eth0" meta nfproto ipv4 udp dport 68 counter accept comment "r-0007"  # DHCP client\n'
         '\t\tcounter drop comment "r-0099"  # Default Deny\n'
@@ -396,6 +396,50 @@ def test_networkmanager_ipv6_pd():
     assert "[ipv6]\nmethod=ignore" in off["izzy-wan.nmconnection"]
     assert "dhcp-pd-hint" not in off["izzy-wan.nmconnection"]
     assert "method=shared" not in off["izzy-lan.nmconnection"]
+
+
+def test_nft_ipv6_only_tears_down_ipv4():
+    ifaces = [Interface(name="WAN", device="eth0", ipv4_address="dhcp", ipv6_address="slaac"),
+              Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24", ipv6_address="2001:db8::1/64")]
+    rules = [
+        Rule(id="r-0002", interface="LAN", direction="through", family="ipv4", action="accept"),
+        Rule(id="r-0005", interface="LAN", direction="to-firewall", family="both", action="accept",
+             protocol="tcp", dest_port="80", locked=True),
+        Rule(id="r-0099", interface="any", family="any", action="drop", locked=True),
+    ]
+    out = render_nft(rules, ifaces, Settings(protocol_mode="ipv6"))
+    # IPv4-family rules are suppressed in IPv6-only mode...
+    assert 'comment "r-0002"' not in out
+    # ...but the structural anti-lockout survives: localhost, established/related, the
+    # family=both web-management rule (renders with no nfproto), and the Default Deny.
+    assert 'iif "lo" accept' in out
+    assert "ct state established,related accept" in out
+    assert 'tcp dport 80 counter accept comment "r-0005"' in out
+    assert 'comment "r-0099"' in out
+    # back in dual-stack mode the v4 rule renders again (non-destructive).
+    assert 'comment "r-0002"' in render_nft(rules, ifaces, Settings(protocol_mode="both"))
+
+
+def test_networkmanager_ipv6_only_disables_ipv4():
+    ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24",
+                        ipv6_address="2001:db8::1/64")]
+    out = render_networkmanager(ifaces, [], Settings(protocol_mode="ipv6"))["izzy-lan.nmconnection"]
+    assert "[ipv4]\nmethod=disabled" in out          # IPv4 torn down
+    assert "address1=10.0.0.254/24" not in out
+    assert "[ipv6]\nmethod=manual\naddress1=2001:db8::1/64" in out  # v6 still configured
+    # dual-stack keeps IPv4.
+    both = render_networkmanager(ifaces, [], Settings(protocol_mode="both"))["izzy-lan.nmconnection"]
+    assert "method=manual\naddress1=10.0.0.254/24" in both
+
+
+def test_dnsmasq_ipv6_only_no_v4_dhcp():
+    ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24",
+                        ipv6_address="2001:db8::1/64")]
+    scope = DhcpScope(interface="LAN", range_start="10.0.0.100", range_end="10.0.0.200",
+                      gateway="10.0.0.254", ipv6_range_start="2001:db8::100", ipv6_range_end="2001:db8::200")
+    out = render_dnsmasq([scope], [], ifaces, Settings(protocol_mode="ipv6"))
+    assert "10.0.0.100" not in out                    # no v4 pool
+    assert "dhcp-range=set:lan0,2001:db8::100,2001:db8::200,12h" in out  # v6 pool still served
 
 
 def test_nft_nptv6():

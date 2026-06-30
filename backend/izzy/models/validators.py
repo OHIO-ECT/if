@@ -66,7 +66,11 @@ def validate_ruleset(
                 f"rule {r.id} references interface {r.interface!r}, which is not defined "
                 f"in interfaces.csv. Known interfaces: {sorted(iface_names) or '(none)'}."
             )
-        if r.family in ("ipv6", "both") and not settings.ipv6_enabled:
+        # Student rules can't be ipv6/both while IPv6 is off. LOCKED rules are exempt: the
+        # anti-lockout management rules ship family=both so management survives over IPv6
+        # when IPv4 is torn down (IPv6-only mode), and 'both' renders no nfproto, so it still
+        # matches v4 while IPv6 is off - inert for v6, never a lockout.
+        if r.family in ("ipv6", "both") and not settings.ipv6_enabled and not r.locked:
             label = "ipv4+ipv6" if r.family == "both" else "ipv6"
             raise ConfigValidationError(
                 f"rule {r.id} is family={label} but IPv6 mode is off. Enable IPv6 in Settings "

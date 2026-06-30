@@ -2,7 +2,7 @@ id,interface,direction,family,action,source,destination,protocol,dest_port,state
 r-0003,WAN,through,ipv4,accept,,,,,"established,related",true,false,false,false,Allow established/related (return traffic)
 r-0001,WAN,through,ipv4,accept,,,,,,false,false,false,false,Allow All
 r-0002,LAN,through,ipv4,accept,,,,,,true,false,false,false,Allow All
-r-0005,LAN,to-firewall,ipv4,accept,,,tcp,80,,true,false,true,false,Anti-Lockout HTTP Rule (LAN to Firewall)
+r-0005,LAN,to-firewall,both,accept,,,tcp,80,,true,false,true,false,Anti-Lockout HTTP Rule (LAN to Firewall)
 r-0006,WAN,to-firewall,ipv4,accept,,,icmp,,,true,false,false,false,Allow ping to firewall
 r-0007,WAN,to-firewall,ipv4,accept,,,udp,68,,true,false,false,true,DHCP client
 r-0099,any,through,any,drop,,,,,,true,false,true,false,Default Deny
