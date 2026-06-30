@@ -381,6 +381,7 @@ function izzyApp() {
     async setProtocolMode(mode) {
       try {
         this.settings = await api.patchSettings({ protocol_mode: mode });
+        this.refreshStatus();  // light the Commit badge now, not on the next 5s status poll
         await this.loadRules();
         // Enabling IPv6 defaults WAN to SLAAC and seeds DNS, so refresh interfaces too.
         try { this.interfaces = await api.interfaces(); } catch (e) {}
@@ -388,22 +389,22 @@ function izzyApp() {
       catch (e) { this.toast(this.errText(e), true); }
     },
     async setNat(val) {
-      try { this.settings = await api.patchSettings({ nat_enabled: val }); }
+      try { this.settings = await api.patchSettings({ nat_enabled: val }); await this.refreshStatus(); }
       catch (e) { this.toast(this.errText(e), true); }
     },
     // IPv6 feature masters (shown under Protocol when IPv6 is on). PD reveal changes the
     // Interfaces controls + auto rules, so reload both; NAT66 only affects rendering.
     async setIpv6Pd(val) {
-      try { this.settings = await api.patchSettings({ ipv6_pd_enabled: val }); await this.loadRules(); try { this.interfaces = await api.interfaces(); } catch (e) {} }
+      try { this.settings = await api.patchSettings({ ipv6_pd_enabled: val }); this.refreshStatus(); await this.loadRules(); try { this.interfaces = await api.interfaces(); } catch (e) {} }
       catch (e) { this.toast(this.errText(e), true); }
     },
     async setIpv6Nat(val) {
-      try { this.settings = await api.patchSettings({ ipv6_nat_enabled: val }); }
+      try { this.settings = await api.patchSettings({ ipv6_nat_enabled: val }); await this.refreshStatus(); }
       catch (e) { this.toast(this.errText(e), true); }
     },
     // NAT64 (Jool): a toggle plus the prefix / pool4 / DNS64 text fields (saved together).
     async setNat64(val) {
-      try { this.settings = await api.patchSettings({ nat64_enabled: val }); }
+      try { this.settings = await api.patchSettings({ nat64_enabled: val }); await this.refreshStatus(); }
       catch (e) { this.toast(this.errText(e), true); }
     },
     async saveNat64() {
@@ -412,6 +413,7 @@ function izzyApp() {
           nat64_prefix: this.settings.nat64_prefix, nat64_pool4: this.settings.nat64_pool4,
           nat64_dns64: this.settings.nat64_dns64,
         });
+        await this.refreshStatus();
         this.toast("Saved.");
       } catch (e) { this.toast(this.errText(e), true); }
     },
@@ -428,7 +430,7 @@ function izzyApp() {
     },
     async setSsh(val) {
       // The settings PATCH syncs the SSH auto rules; reload rules so the group updates.
-      try { this.settings = await api.patchSettings({ ssh_enabled: val }); await this.loadRules(); }
+      try { this.settings = await api.patchSettings({ ssh_enabled: val }); this.refreshStatus(); await this.loadRules(); }
       catch (e) { this.toast(this.errText(e), true); }
     },
     sshListensOn(name) {
@@ -437,11 +439,11 @@ function izzyApp() {
     async toggleSshListen(name) {
       const cur = this.settings.ssh_listen || [];
       const next = cur.includes(name) ? cur.filter(n => n !== name) : [...cur, name];
-      try { this.settings = await api.patchSettings({ ssh_listen: next }); await this.loadRules(); }
+      try { this.settings = await api.patchSettings({ ssh_listen: next }); this.refreshStatus(); await this.loadRules(); }
       catch (e) { this.toast(this.errText(e), true); }
     },
     async saveTimeout() {
-      try { this.settings = await api.patchSettings({ commit_confirm_timeout: parseInt(this.settings.commit_confirm_timeout) }); this.toast("Saved."); }
+      try { this.settings = await api.patchSettings({ commit_confirm_timeout: parseInt(this.settings.commit_confirm_timeout) }); await this.refreshStatus(); this.toast("Saved."); }
       catch (e) { this.toast(this.errText(e), true); }
     },
 
