@@ -116,8 +116,13 @@ def render_dnsmasq(
         if ipv6_on and scope.ipv6_range_start and scope.ipv6_range_end:
             dhcpv6_used = True
             scope_lines.append(
-                f"dhcp-range={scope.ipv6_range_start},{scope.ipv6_range_end},{scope.lease_time}"
+                f"dhcp-range=set:{tag},{scope.ipv6_range_start},{scope.ipv6_range_end},{scope.lease_time}"
             )
+            # Per-scope IPv6 DNS overrides the global option6:dns-server for this scope's
+            # clients (a tagged option wins over the untagged one in dnsmasq).
+            if scope.ipv6_dns:
+                servers = ",".join(f"[{a.strip()}]" for a in scope.ipv6_dns.split(",") if a.strip())
+                scope_lines.append(f"dhcp-option=tag:{tag},option6:dns-server,{servers}")
         scope_lines.append("")
 
     # --- IPv6 Router Advertisements (SLAAC) ----------------------------------

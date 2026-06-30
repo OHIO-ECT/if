@@ -275,7 +275,7 @@ class Interface(CsvModel):
 class DhcpScope(CsvModel):
     CSV_COLUMNS = [
         "interface", "range_start", "range_end", "lease_time",
-        "gateway", "dns", "ipv6_range_start", "ipv6_range_end",
+        "gateway", "dns", "ipv6_range_start", "ipv6_range_end", "ipv6_dns",
         "mode", "relay_server", "enabled", "description",
     ]
 
@@ -290,6 +290,10 @@ class DhcpScope(CsvModel):
     # Stateful DHCPv6 pool (handed out when IPv6 mode is on). Empty = no DHCPv6.
     ipv6_range_start: str = ""
     ipv6_range_end: str = ""
+    # Per-scope IPv6 DNS server(s) advertised to this scope's DHCPv6 clients (bare v6
+    # IPs, comma-separated). Empty = fall back to the global IPv6 client DNS (the DNS
+    # page's client6 entries). Rendered as a scope-tagged option6:dns-server.
+    ipv6_dns: str = ""
     # 'server' = the box serves DHCP from the range(s) above (default). 'relay' = the box
     # relays DHCP on this interface to a central server (relay_server) instead of serving
     # leases itself, via dnsmasq dhcp-relay. relay_server's family (v4/v6) picks which.
@@ -334,6 +338,24 @@ class DhcpScope(CsvModel):
             if addr.version != 6:
                 raise ValueError(f"expected a bare IPv6 address, not IPv4 (got {v!r}).")
         return v
+
+    @field_validator("ipv6_dns")
+    @classmethod
+    def _check_ipv6_dns(cls, v: str) -> str:
+        """One or more bare IPv6 addresses, comma-separated (handed to dnsmasq's
+        option6:dns-server)."""
+        parts = [p.strip() for p in v.split(",") if p.strip()]
+        for part in parts:
+            try:
+                addr = ipaddress.ip_address(part)
+            except ValueError:
+                raise ValueError(
+                    f"DHCP 'ipv6_dns' must be one or more bare IPv6 addresses, comma-separated "
+                    f"(got {v!r})."
+                )
+            if addr.version != 6:
+                raise ValueError(f"DHCP 'ipv6_dns' must be IPv6, not IPv4 (got {part!r}).")
+        return ",".join(parts)
 
     @model_validator(mode="after")
     def _check_ranges(self) -> "DhcpScope":

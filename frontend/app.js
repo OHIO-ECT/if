@@ -41,6 +41,7 @@ function izzyApp() {
     liveV6: {},  // logical interface name -> [live global IPv6 CIDRs] (SLAAC/DHCPv6)
     // Prefix lengths for the mask pull-downs, /32 first down to /1.
     prefixes: Array.from({ length: 32 }, (_, k) => 32 - k),
+    prefixes6: Array.from({ length: 128 }, (_, k) => 128 - k),
 
     showModal: false,
     showAbout: false,
@@ -518,28 +519,35 @@ function izzyApp() {
     // is not lost (saveResource strips underscore keys before the PUT). 'dhcp' /
     // empty read back as no address, and the field stays empty (never a bare "/32")
     // until an address is actually typed.
+    // Family of a CIDR field, derived from its name: ipv6_address -> v6 (max /128,
+    // default /64), anything else -> v4 (max /32, default /32). The remembered prefix is
+    // kept on a field-specific transient so v4 and v6 on the same row never collide.
+    _cidrV6(field) { return (field || '').includes('ipv6'); },
+    _cidrMax(field) { return this._cidrV6(field) ? 128 : 32; },
+    _cidrDefaultPfx(field) { return this._cidrV6(field) ? '64' : '32'; },
+    _pfxKey(field) { return '_pfx_' + field; },
     cidrIp(obj, field) {
       const v = (obj[field] || '').trim();
-      if (!v || v.toLowerCase() === 'dhcp') return '';
+      if (!v || ['dhcp', 'slaac', 'pd'].includes(v.toLowerCase())) return '';
       return v.split('/')[0];
     },
     cidrPrefix(obj, field) {
       const p = (obj[field] || '').trim().split('/');
       if (p.length > 1 && p[1]) return p[1];
-      return obj._pfx || '32';
+      return obj[this._pfxKey(field)] || this._cidrDefaultPfx(field);
     },
     setCidrIp(obj, field, ip) {
       ip = (ip || '').trim();
-      // Accept a pasted CIDR like "132.235.205.76/26": peel the prefix off into
-      // the mask pull-down instead of leaving it stuck in the address box. A
-      // valid /1../32 moves to _pfx AND the combined field so the dropdown
-      // reflects it; a bogus prefix is just stripped, keeping the box clean.
+      // Accept a pasted CIDR like "132.235.205.76/26" or "2001:db8::1/64": peel the
+      // prefix off into the mask pull-down instead of leaving it in the address box. A
+      // valid /1.. up to the family max moves to the transient AND the combined field so
+      // the dropdown reflects it; a bogus prefix is just stripped, keeping the box clean.
       if (ip.includes('/')) {
         const parts = ip.split('/');
         ip = parts[0].trim();
         const pfx = (parts[1] || '').trim();
-        if (/^\d+$/.test(pfx) && +pfx >= 1 && +pfx <= 32) {
-          obj._pfx = pfx;
+        if (/^\d+$/.test(pfx) && +pfx >= 1 && +pfx <= this._cidrMax(field)) {
+          obj[this._pfxKey(field)] = pfx;
           obj[field] = ip ? ip + '/' + pfx : '';
           return;
         }
@@ -547,7 +555,7 @@ function izzyApp() {
       obj[field] = ip ? ip + '/' + this.cidrPrefix(obj, field) : '';
     },
     setCidrPrefix(obj, field, prefix) {
-      obj._pfx = prefix;
+      obj[this._pfxKey(field)] = prefix;
       const ip = this.cidrIp(obj, field);
       if (ip) obj[field] = ip + '/' + prefix;
     },

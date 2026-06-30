@@ -193,12 +193,29 @@ def test_dnsmasq_dhcpv6_pool():
                       ipv6_range_start="2001:db8::100", ipv6_range_end="2001:db8::200")
     on = render_dnsmasq([scope], [], ifaces, Settings(ipv6_enabled=True))
     assert "dhcp-range=set:lan0,10.0.0.100,10.0.0.200,12h" in on   # v4 pool still there
-    assert "dhcp-range=2001:db8::100,2001:db8::200,12h" in on       # stateful DHCPv6 pool
+    assert "dhcp-range=set:lan0,2001:db8::100,2001:db8::200,12h" in on  # stateful DHCPv6 pool (tagged)
     assert "enable-ra" in on                                        # DHCPv6 relies on RA
     # IPv6 off -> no v6 pool, no enable-ra.
     off = render_dnsmasq([scope], [], ifaces, Settings(ipv6_enabled=False))
     assert "2001:db8::100" not in off
     assert "enable-ra" not in off
+
+
+def test_dnsmasq_per_scope_ipv6_dns():
+    ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24",
+                        ipv6_address="2001:db8::1/64")]
+    scope = DhcpScope(interface="LAN", ipv6_range_start="2001:db8::100",
+                      ipv6_range_end="2001:db8::200", ipv6_dns="2001:db8::1,2001:db8::53")
+    out = render_dnsmasq([scope], [], ifaces, Settings(protocol_mode="both"))
+    # the v6 pool is tagged and the per-scope DNS is advertised to that tag, bracketed
+    assert "dhcp-option=tag:lan0,option6:dns-server,[2001:db8::1],[2001:db8::53]" in out
+    # not emitted when IPv6 is out of scope
+    assert "option6:dns-server" not in render_dnsmasq([scope], [], ifaces, Settings(protocol_mode="ipv4"))
+    # validator: an IPv4 address in ipv6_dns is rejected
+    import pytest
+    with pytest.raises(Exception):
+        DhcpScope(interface="LAN", ipv6_range_start="2001:db8::100",
+                  ipv6_range_end="2001:db8::200", ipv6_dns="8.8.8.8")
 
 
 def test_dnsmasq_ipv6_dns():
