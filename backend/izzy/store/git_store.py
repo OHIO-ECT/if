@@ -176,7 +176,7 @@ class GitStore:
         with zipfile.ZipFile(zip_path) as zf:
             names = zf.namelist()
             allowed = {"VERSION"} | {f"{n}.csv" for n in
-                       ["settings", "interfaces", "rules", "dhcp", "dns", "routes", "users"]}
+                       ["settings", "interfaces", "rules", "zones", "dhcp", "dns", "routes", "users"]}
             for name in names:
                 base = Path(name).name
                 if base in allowed:

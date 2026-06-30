@@ -1,0 +1,3 @@
+name,interfaces,description
+untrust,WAN,Untrusted uplink (the internet side)
+trust,LAN,Trusted internal network

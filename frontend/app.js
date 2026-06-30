@@ -14,9 +14,20 @@ function izzyApp() {
     rules: [],
     counters: {},
     interfaces: [],
-    settings: { protocol_mode: 'ipv4', ipv4_enabled: true, ipv6_enabled: false, nat_enabled: true, ipv6_nat_enabled: false, ipv6_pd_enabled: false, nat64_enabled: false, nat64_prefix: '64:ff9b::/96', nat64_pool4: '', nat64_dns64: '2001:4860:4860::6464', ssh_enabled: false, ssh_listen: [], commit_confirm_timeout: 120 },
+    settings: { protocol_mode: 'ipv4', ipv4_enabled: true, ipv6_enabled: false, nat_enabled: true, ipv6_nat_enabled: false, ipv6_pd_enabled: false, nat64_enabled: false, nat64_prefix: '64:ff9b::/96', nat64_pool4: '', nat64_dns64: '2001:4860:4860::6464', ssh_enabled: false, ssh_listen: [], zones_enabled: false, commit_confirm_timeout: 120 },
     activeIface: "WAN",
     showAutoRules: false,
+
+    // Zones (F8): the zone-based firewall lens. zoneMatrix is the GET /zones payload
+    // (zone defs + the from->to policy matrix derived from rules.csv). Zone defs and
+    // policy add use their own modals; policy enable/delete reuse the /rules endpoints.
+    zoneMatrix: { zones: [], self_zones: [], row_zones: [], col_zones: [], policies: [], interfaces: [] },
+    showZoneModal: false,
+    zoneForm: { editing: null, name: "", interfaces: [], description: "" },
+    zoneFormError: "",
+    showPolicyModal: false,
+    policyForm: {},
+    policyFormError: "",
 
     cfg: { dirty: false, pending_confirm: null, deadline: null, version: "", apply_live: true },
     countdown: 0,
@@ -218,6 +229,105 @@ function izzyApp() {
       if (r.protocol) parts.push((r.protocol === "tcp_udp" ? "tcp/udp" : r.protocol) + (r.dest_port ? ":" + r.dest_port : ""));
       if (r.state) parts.push("state " + r.state);
       return parts.length ? parts.join(" ") : "any";
+    },
+
+    // ---- zones (F8 zone-based firewall lens) ----
+    async loadZones() {
+      this.zoneMatrix = await api.zones();
+    },
+    // Policies in one matrix cell (from-zone -> to-zone). Each policy IS a rule.
+    zonePolicies(from, to) {
+      return this.zoneMatrix.policies.filter(
+        (p) => p.from_zone === from && p.to_zone === to && this.familyInScope(p));
+    },
+    zoneIsSpecial(z) { return z === "any" || z === "firewall"; },
+    zoneLabel(z) {
+      if (z === "firewall") return "firewall";
+      if (z === "any") return "any";
+      return z;
+    },
+    // action + match, e.g. "allow tcp:443" / "drop all".
+    policySummary(p) {
+      const a = p.action === "accept" ? "allow" : (p.action === "drop" ? "drop" : "reject");
+      const m = this.matchSummary(p);
+      return a + " " + (m === "any" ? "all" : m);
+    },
+    // Source zones for the Add-policy selector exclude 'any' (a policy must originate on
+    // a real interface); to-zones are every column (incl. firewall + any).
+    get fromZoneOptions() { return (this.zoneMatrix.row_zones || []).filter((z) => z !== "any"); },
+    get toZoneOptions() { return this.zoneMatrix.col_zones || []; },
+
+    async zonesMutated() {
+      await this.loadZones();
+      await this.loadRules();
+      await this.refreshStatus();
+      await this.refreshCounters();
+    },
+    async zonesGuard(fn) {
+      try { await fn(); await this.zonesMutated(); }
+      catch (e) { this.toast(this.errText(e), true); }
+    },
+
+    // zone definition CRUD (writes zones.csv only; rules untouched)
+    zoneFormHas(name) { return this.zoneForm.interfaces.includes(name); },
+    zoneFormToggle(name) {
+      const a = this.zoneForm.interfaces, i = a.indexOf(name);
+      if (i === -1) a.push(name); else a.splice(i, 1);
+    },
+    openAddZone() {
+      this.zoneForm = { editing: null, name: "", interfaces: [], description: "" };
+      this.zoneFormError = ""; this.showZoneModal = true;
+    },
+    openEditZone(z) {
+      this.zoneForm = { editing: z.name, name: z.name, interfaces: [...z.interfaces], description: z.description || "" };
+      this.zoneFormError = ""; this.showZoneModal = true;
+    },
+    async saveZone() {
+      this.zoneFormError = "";
+      const f = this.zoneForm;
+      const body = { name: f.name, interfaces: f.interfaces, description: f.description };
+      try {
+        if (f.editing) await api.updateZone(f.editing, body);
+        else await api.createZone(body);
+        this.showZoneModal = false;
+        await this.zonesMutated();
+      } catch (e) { this.zoneFormError = this.errText(e); }
+    },
+    async deleteZone(z) {
+      if (!confirm(`Delete zone "${z.name}"? Its interfaces become their own zones; the underlying rules are unchanged.`)) return;
+      await this.zonesGuard(() => api.deleteZone(z.name));
+    },
+    async syncZones() {
+      if (!confirm("Replace the current zones with the default layout (WAN -> untrust, every other interface -> trust)? This only relabels interfaces; your rules are unchanged.")) return;
+      await this.zonesGuard(() => api.syncZones());
+    },
+
+    // add a policy (zones -> rules: expands to one rule per from-zone interface)
+    openAddPolicy(from = "", to = "") {
+      this.policyForm = {
+        from_zone: from, to_zone: to, action: "accept",
+        family: this.settings.protocol_mode === "ipv6" ? "ipv6" : "ipv4",
+        protocol: "", dest_port: "", source: "", state: "", log: false, enabled: true, description: "",
+      };
+      this.policyFormError = ""; this.showPolicyModal = true;
+    },
+    async savePolicy() {
+      this.policyFormError = "";
+      try {
+        await api.createPolicy(this.policyForm);
+        this.showPolicyModal = false;
+        await this.zonesMutated();
+      } catch (e) { this.policyFormError = this.errText(e); }
+    },
+    // policy enable/delete reuse the rule endpoints (a policy row IS a rule).
+    async togglePolicy(p) {
+      if (p.locked) return;
+      await this.zonesGuard(() => api.updateRule(p.id, { enabled: !p.enabled }));
+    },
+    async deletePolicy(p) {
+      if (p.locked || p.auto) return;
+      if (!confirm(`Delete this policy (rule ${p.id}: ${this.policySummary(p)})?`)) return;
+      await this.zonesGuard(() => api.deleteRule(p.id));
     },
 
     async mutated() {
@@ -432,6 +542,15 @@ function izzyApp() {
       // The settings PATCH syncs the SSH auto rules; reload rules so the group updates.
       try { this.settings = await api.patchSettings({ ssh_enabled: val }); this.refreshStatus(); await this.loadRules(); }
       catch (e) { this.toast(this.errText(e), true); }
+    },
+    async setZones(val) {
+      // UI-only toggle for the Zones page + sidebar entry. If turning it off while the
+      // Zones page is open, fall back to Rules so we are not left on a now-hidden view.
+      try {
+        this.settings = await api.patchSettings({ zones_enabled: val });
+        this.refreshStatus();
+        if (!val && this.view === "zones") this.setView("rules");
+      } catch (e) { this.toast(this.errText(e), true); }
     },
     sshListensOn(name) {
       return (this.settings.ssh_listen || []).includes(name);
@@ -658,6 +777,7 @@ function izzyApp() {
 
     setView(v) {
       this.view = v;
+      if (v === "zones") this.loadZones();
       if (v === "observe") this.loadObserve();
       if (v === "interfaces") this.loadResource("interfaces");
       if (v === "dhcp") this.loadResource("dhcp");

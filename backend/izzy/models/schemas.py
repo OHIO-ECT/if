@@ -613,6 +613,56 @@ class Nptv6(CsvModel):
         return self
 
 
+# Reserved zone names that are implicit (never stored as a zones.csv row): 'firewall'
+# is the box itself (a policy whose to-zone is 'firewall' maps to a to-firewall/input
+# rule), and 'any' is the wildcard used by the locked Default Deny / "to anywhere".
+RESERVED_ZONES = {"any", "firewall"}
+
+
+class Zone(CsvModel):
+    """A named group of interfaces (the zone-based firewall lens over rules.csv, F8).
+
+    Zones are an organizational VIEW: rules.csv stays the single source of truth that
+    renders to nft. A zone just records which logical interfaces belong together, so the
+    Zones page can present the firewall as a from-zone -> to-zone policy matrix. The two
+    reserved zones ('any', 'firewall') are implicit and must not appear as rows here.
+    """
+
+    CSV_COLUMNS = ["name", "interfaces", "description"]
+
+    name: str
+    # Comma-separated logical interface names (e.g. "LAN,OPT1"). Empty = an empty zone.
+    interfaces: str = ""
+    description: str = ""
+
+    @field_validator("name")
+    @classmethod
+    def _check_name(cls, v: str) -> str:
+        v = (v or "").strip()
+        if not v:
+            raise ValueError("a zone needs a name.")
+        if v.lower() in RESERVED_ZONES:
+            raise ValueError(
+                f"{v!r} is a reserved zone name ('any' = the Default Deny wildcard, "
+                f"'firewall' = the box itself); pick another name like 'trust' or 'dmz'."
+            )
+        if not all(c.isalnum() or c in "-_" for c in v):
+            raise ValueError(
+                f"a zone name may only use letters, digits, '-' and '_' (got {v!r})."
+            )
+        return v
+
+    @field_validator("interfaces")
+    @classmethod
+    def _check_interfaces(cls, v: str) -> str:
+        # Normalize whitespace; membership/existence is checked cross-file in validators.
+        return ",".join(p.strip() for p in v.split(",") if p.strip())
+
+    def members(self) -> list[str]:
+        """The zone's interface names as a clean list."""
+        return [p.strip() for p in self.interfaces.split(",") if p.strip()]
+
+
 class User(CsvModel):
     CSV_COLUMNS = ["username", "password"]
 
@@ -657,6 +707,10 @@ class Settings(BaseModel):
     # Which logical interfaces sshd binds to, as a comma-separated list of interface
     # names (e.g. "LAN,OPT1"). Empty means listen on all interfaces (sshd default).
     ssh_listen: str = ""
+    # Zones page (F8): reveal the zone-based firewall view and its sidebar entry. Off by
+    # default. Purely a UI toggle - zones are a lens over the rules and never render, so
+    # this changes nothing the firewall does.
+    zones_enabled: bool = False
     commit_confirm_timeout: int = 120
     extras: dict[str, str] = {}
 
@@ -731,7 +785,8 @@ class Settings(BaseModel):
         kv = {r["key"]: r["value"] for r in rows}
         known = {"protocol_mode", "ipv6_enabled", "nat_enabled", "ipv6_nat_enabled",
                  "ipv6_pd_enabled", "nat64_enabled", "nat64_prefix", "nat64_pool4",
-                 "nat64_dns64", "ssh_enabled", "ssh_listen", "commit_confirm_timeout"}
+                 "nat64_dns64", "ssh_enabled", "ssh_listen", "zones_enabled",
+                 "commit_confirm_timeout"}
         extras = {k: v for k, v in kv.items() if k not in known}
         if "protocol_mode" in kv:
             mode = kv["protocol_mode"]
@@ -749,6 +804,7 @@ class Settings(BaseModel):
             nat64_dns64=kv.get("nat64_dns64", "2001:4860:4860::6464"),
             ssh_enabled=kv.get("ssh_enabled", "false"),
             ssh_listen=kv.get("ssh_listen", ""),
+            zones_enabled=kv.get("zones_enabled", "false"),
             commit_confirm_timeout=int(kv.get("commit_confirm_timeout", "120")),
             extras=extras,
         )
@@ -765,6 +821,7 @@ class Settings(BaseModel):
             {"key": "nat64_dns64", "value": self.nat64_dns64},
             {"key": "ssh_enabled", "value": "true" if self.ssh_enabled else "false"},
             {"key": "ssh_listen", "value": self.ssh_listen},
+            {"key": "zones_enabled", "value": "true" if self.zones_enabled else "false"},
             {"key": "commit_confirm_timeout", "value": str(self.commit_confirm_timeout)},
         ]
         rows.extend({"key": k, "value": v} for k, v in self.extras.items())

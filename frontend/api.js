@@ -44,6 +44,14 @@ export const api = {
   deleteRule: (id) => req("DELETE", `/rules/${id}`, { raw: true }),
   moveRule: (id, body) => req("POST", `/rules/${id}/move`, { json: body }),
 
+  // zones (F8 zone-based firewall lens over the rules)
+  zones: () => req("GET", "/zones"),
+  createZone: (z) => req("POST", "/zones", { json: z }),
+  updateZone: (name, z) => req("PATCH", `/zones/${encodeURIComponent(name)}`, { json: z }),
+  deleteZone: (name) => req("DELETE", `/zones/${encodeURIComponent(name)}`),
+  syncZones: () => req("POST", "/zones/sync"),
+  createPolicy: (p) => req("POST", "/zones/policy", { json: p }),
+
   // resources
   interfaces: () => req("GET", "/interfaces"),
   deviceList: () => req("GET", "/interfaces/devices"),

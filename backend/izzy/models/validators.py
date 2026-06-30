@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import ipaddress
 
-from .schemas import DhcpScope, Interface, Nptv6, PortForward, Route, Rule, Settings
+from .schemas import DhcpScope, Interface, Nptv6, PortForward, Route, Rule, Settings, Zone
 
 
 def _has_static_host(iface: Interface, want_v6: bool) -> bool:
@@ -76,6 +76,38 @@ def validate_ruleset(
                 f"rule {r.id} is family={label} but IPv6 mode is off. Enable IPv6 in Settings "
                 "first (ipv6_enabled=true), then add IPv6 rules."
             )
+
+
+def validate_zones(zones: list[Zone], interfaces: list[Interface]) -> None:
+    """Validate the zone definitions (F8 zone-based firewall lens).
+
+    Zones are an organizational view over rules.csv and never render to nft, so this is
+    enforced only at edit time (the Zones API), NOT in the apply pipeline: a stale zone
+    must never be able to block a firewall apply. Checks: unique names, every member
+    interface exists, and no interface lives in two zones at once.
+    """
+    iface_names = {i.name for i in interfaces}
+    seen_names: set[str] = set()
+    iface_owner: dict[str, str] = {}
+    for z in zones:
+        key = z.name.lower()
+        if key in seen_names:
+            raise ConfigValidationError(
+                f"two zones are both named {z.name!r}; zone names must be unique."
+            )
+        seen_names.add(key)
+        for m in z.members():
+            if m not in iface_names:
+                raise ConfigValidationError(
+                    f"zone {z.name!r} includes interface {m!r}, which is not defined in "
+                    f"interfaces.csv. Known interfaces: {sorted(iface_names) or '(none)'}."
+                )
+            if m in iface_owner:
+                raise ConfigValidationError(
+                    f"interface {m!r} is in two zones ({iface_owner[m]!r} and {z.name!r}); "
+                    f"each interface belongs to exactly one zone."
+                )
+            iface_owner[m] = z.name
 
 
 def validate_config(

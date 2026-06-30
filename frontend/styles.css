@@ -293,6 +293,17 @@ select.mask { width: 62px; margin-left: 4px; }
 .toast { position: fixed; right: 18px; bottom: 18px; background: var(--green-dark); color: #fff; padding: 11px 16px; border-radius: 9px; z-index: 60; max-width: 420px; box-shadow: 0 6px 20px rgba(0,0,0,.2); }
 .toast.error { background: var(--danger); }
 
+/* ---- zones matrix (F8) ---- */
+/* The from-zone x to-zone policy grid: cell borders make the matrix legible, and each
+   policy is a small card so multiple policies stacked in one cell stay distinct. */
+table.rules.zones-matrix { border-collapse: collapse; }
+table.rules.zones-matrix th, table.rules.zones-matrix td { border: 1px solid var(--border); padding: 6px 8px; }
+table.rules.zones-matrix thead th { background: var(--panel); }
+table.rules.zones-matrix tbody th { color: var(--text); text-transform: none; font-size: 12px; font-weight: 700; background: #f7f6f1; }
+.policy-chip { border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; background: #fbfaf6; font-size: 11px; }
+.policy-chip.disabled { opacity: .55; }
+.policy-chip.locked { background: #f4f2ec; }
+
 /* ---- misc ---- */
 .empty { color: var(--muted); padding: 24px; text-align: center; }
 .kv { display: grid; grid-template-columns: max-content 1fr; gap: 8px 16px; align-items: center; }

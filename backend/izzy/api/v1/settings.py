@@ -76,6 +76,8 @@ class SettingsUpdate(BaseModel):
     ssh_enabled: Optional[bool] = None
     # Interface names sshd should listen on; empty list = all interfaces.
     ssh_listen: Optional[List[str]] = None
+    # Show the Zones page (F8) + its sidebar entry. UI-only.
+    zones_enabled: Optional[bool] = None
     commit_confirm_timeout: Optional[int] = None
 
 
@@ -93,6 +95,7 @@ def _view(s) -> dict:
         "nat64_dns64": s.nat64_dns64,
         "ssh_enabled": s.ssh_enabled,
         "ssh_listen": s.ssh_listen_names(),
+        "zones_enabled": s.zones_enabled,
         "commit_confirm_timeout": s.commit_confirm_timeout,
         **s.extras,
     }
@@ -127,6 +130,8 @@ def update_settings(body: SettingsUpdate) -> dict:
         s.nat64_pool4 = body.nat64_pool4
     if body.nat64_dns64 is not None:
         s.nat64_dns64 = body.nat64_dns64
+    if body.zones_enabled is not None:
+        s.zones_enabled = body.zones_enabled
     if body.ssh_enabled is not None:
         s.ssh_enabled = body.ssh_enabled
     if body.ssh_listen is not None:

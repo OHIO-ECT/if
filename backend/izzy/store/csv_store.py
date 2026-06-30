@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 from .. import config
-from ..models import DhcpScope, DnsEntry, Interface, NatMasq, Nptv6, PortForward, Route, Rule, Settings, User
+from ..models import DhcpScope, DnsEntry, Interface, NatMasq, Nptv6, PortForward, Route, Rule, Settings, User, Zone
 
 
 def _read_rows(path: Path) -> list[dict[str, str]]:
@@ -135,6 +135,13 @@ class CsvStore:
 
     def save_nptv6(self, items: list[Nptv6]) -> None:
         _atomic_write(self._p("nptv6.csv"), Nptv6.CSV_COLUMNS, [i.to_row() for i in items])
+
+    # --- zones (F8 zone-based firewall lens; never renders, see zones.py) ----
+    def load_zones(self) -> list[Zone]:
+        return [Zone(**row) for row in _read_rows(self._p("zones.csv"))]
+
+    def save_zones(self, items: list[Zone]) -> None:
+        _atomic_write(self._p("zones.csv"), Zone.CSV_COLUMNS, [z.to_row() for z in items])
 
     # --- users --------------------------------------------------------------
     def load_users(self) -> list[User]:

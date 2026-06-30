@@ -89,6 +89,9 @@
         <button class="navcard" :class="{active: view==='rules'}" @click="setView('rules')">
           <span>Rules</span><span class="ic">🛡️</span>
         </button>
+        <button class="navcard" :class="{active: view==='zones'}" @click="setView('zones')" x-show="settings.zones_enabled" x-cloak>
+          <span>Zones</span><span class="ic">🗂️</span>
+        </button>
         <div class="heading">Network</div>
         <button class="navcard" :class="{active: view==='nat'}" @click="setView('nat')">
           <span>NAT</span><span class="ic">🔀</span>
@@ -211,6 +214,93 @@
             </table>
           </div>
 
+        </div>
+
+        <!-- ===== ZONES ===== -->
+        <div x-show="view==='zones'">
+          <h2 class="section-title">Zones</h2>
+          <p class="section-sub">A <strong>zone-based</strong> view of the very same firewall. Group interfaces into zones, then read (and write) policy as a <strong>from-zone → to-zone</strong> matrix. This is just another lens on the <a href="#" @click.prevent="setView('rules')">Rules</a>: every policy below is a real rule, so the two pages always agree. <strong>firewall</strong> is the box itself (to-firewall rules); <strong>any</strong> is the wildcard the Default Deny uses.</p>
+
+          <!-- Zone definitions -->
+          <div class="zone" style="margin-bottom:14px">
+            <div class="row" style="justify-content:space-between;margin-bottom:10px">
+              <strong>Zones (interface groups)</strong>
+              <div class="row">
+                <button class="btn sm ghost" @click="syncZones()" title="Replace zones with the default layout: WAN -> untrust, every other interface -> trust. Rules are unchanged.">Default layout</button>
+                <button class="btn sm primary" @click="openAddZone()">+ Add zone</button>
+              </div>
+            </div>
+            <table class="rules spread" style="width:100%">
+              <thead><tr><th>Zone</th><th style="width:100%">Interfaces</th><th>Description</th><th></th></tr></thead>
+              <tbody>
+                <template x-for="z in zoneMatrix.zones" :key="z.name">
+                  <tr>
+                    <td><span class="dir-tag dir-thru" x-text="z.name"></span></td>
+                    <td>
+                      <span class="mono" x-text="z.interfaces.length ? z.interfaces.join(', ') : '(empty)'"></span>
+                      <span class="mono" style="color:var(--muted);font-size:11px" x-show="z.networks.length" x-text="'· ' + z.networks.join(', ')"></span>
+                    </td>
+                    <td x-text="z.description"></td>
+                    <td class="rule-actions">
+                      <button class="btn sm ghost" @click="openEditZone(z)">edit</button>
+                      <button class="btn sm danger" @click="deleteZone(z)">✕</button>
+                    </td>
+                  </tr>
+                </template>
+                <template x-for="z in zoneMatrix.self_zones" :key="z.name">
+                  <tr class="disabled" :title="'Interface ' + z.name + ' is not assigned to a zone, so it is its own zone. Add it to a zone above to group it.'">
+                    <td><span class="dir-tag" x-text="z.name"></span></td>
+                    <td><span class="mono" x-text="z.name"></span> <span style="color:var(--muted);font-size:11px">(unassigned → own zone)</span></td>
+                    <td></td>
+                    <td></td>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Policy matrix -->
+          <div class="row" style="justify-content:space-between;margin-bottom:8px">
+            <strong>Policy matrix (from → to)</strong>
+            <button class="btn sm primary" @click="openAddPolicy()">+ Add policy</button>
+          </div>
+          <div style="overflow-x:auto">
+            <table class="rules zones-matrix" style="width:auto">
+              <thead>
+                <tr>
+                  <th style="background:var(--panel);white-space:nowrap">from&nbsp;╲&nbsp;to</th>
+                  <template x-for="to in zoneMatrix.col_zones" :key="'h-'+to">
+                    <th :class="zoneIsSpecial(to) ? '' : ''" x-text="zoneLabel(to)" style="text-align:left"></th>
+                  </template>
+                </tr>
+              </thead>
+              <tbody>
+                <template x-for="from in zoneMatrix.row_zones" :key="'r-'+from">
+                  <tr>
+                    <th x-text="zoneLabel(from)" style="text-align:left;white-space:nowrap"></th>
+                    <template x-for="to in zoneMatrix.col_zones" :key="from+'|'+to">
+                      <td style="vertical-align:top" :style="zonePolicies(from, to).length ? 'min-width:150px' : 'min-width:0;width:1px;white-space:nowrap;text-align:center'">
+                        <template x-for="p in zonePolicies(from, to)" :key="p.id">
+                          <div class="policy-chip" :class="{disabled:!p.enabled, locked:p.locked}"
+                               style="display:flex;align-items:center;gap:6px;margin-bottom:4px"
+                               :title="(p.description ? p.description + '  ' : '') + '[rule ' + p.id + ' on ' + p.interface + ']'">
+                            <button class="pill" :class="p.enabled?'on':'off'" :disabled="p.locked"
+                                    @click="togglePolicy(p)" x-text="p.enabled?'on':'off'"></button>
+                            <span style="flex:1;white-space:nowrap" x-text="policySummary(p)"></span>
+                            <span class="mono" style="color:var(--muted);font-size:10px" x-text="p.interface"></span>
+                            <button class="btn sm danger" :disabled="p.locked || p.auto"
+                                    @click="deletePolicy(p)" x-text="(p.locked||p.auto) ? '🔒' : '✕'"></button>
+                          </div>
+                        </template>
+                        <button class="btn sm ghost" x-show="from!=='any'" @click="openAddPolicy(from, to)" title="Add a policy from this zone to that zone">+</button>
+                      </td>
+                    </template>
+                  </tr>
+                </template>
+              </tbody>
+            </table>
+          </div>
+          <p class="section-sub" style="margin-top:10px;font-size:11px">Adding a policy creates one real rule per interface in the source zone (a zone policy <em>is</em> a set of per-interface rules). A policy to a specific zone targets that zone's on-link subnet; to <strong>any</strong> or <strong>firewall</strong> it carries no destination. Reorder/edit fine detail on the Rules page; the order there is still the match order.</p>
         </div>
 
         <!-- ===== OBSERVE ===== -->
@@ -632,21 +722,8 @@
           <p class="section-sub">Global toggles and lifecycle actions.</p>
           <div class="zone" style="border-radius:10px">
             <div class="kv">
-              <span><strong>SSH server</strong><br><small style="color:var(--muted)">Enable or disable the SSH (sshd) service on this box. Off by default. Apply to take effect.</small></span>
-              <button class="pill" :class="settings.ssh_enabled?'on':'off'" @click="setSsh(!settings.ssh_enabled)" x-text="settings.ssh_enabled?'enabled':'disabled'"></button>
-            </div>
-            <div style="margin-top:14px" :style="settings.ssh_enabled ? '' : 'opacity:.5'">
-              <strong>Listen on interfaces</strong>
-              <p class="section-sub" style="margin:4px 0 8px">Bind SSH to specific interfaces. Leave all unchecked to listen on every interface. Restricting to LAN/OPT keeps SSH off the WAN. Remember to allow tcp/22 to-firewall on those interfaces in Rules.</p>
-              <div class="row" style="flex-wrap:wrap;gap:14px">
-                <template x-for="i in interfaces" :key="i.name">
-                  <label class="row" style="gap:6px;cursor:pointer">
-                    <input type="checkbox" :checked="sshListensOn(i.name)" @change="toggleSshListen(i.name)" :disabled="!settings.ssh_enabled" />
-                    <span x-text="i.name"></span>
-                    <small style="color:var(--muted)" x-text="i.device ? ('(' + i.device + ')') : ''"></small>
-                  </label>
-                </template>
-              </div>
+              <span><strong>Zones (zone-based firewall)</strong><br><small style="color:var(--muted)">Show the Zones page - a from-zone &rarr; to-zone view of the very same rules. Off hides the Zones sidebar entry. UI only; it changes nothing the firewall does.</small></span>
+              <button class="pill" :class="settings.zones_enabled?'on':'off'" @click="setZones(!settings.zones_enabled)" x-text="settings.zones_enabled?'enabled':'disabled'"></button>
             </div>
           </div>
 
@@ -674,6 +751,26 @@
                   <input type="checkbox" :checked="settings.ipv6_nat_enabled" @change="setIpv6Nat($event.target.checked)" />
                   <span>IPv6 NAT (NAT66)</span>
                 </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="zone" style="border-radius:10px;margin-top:12px">
+            <div class="kv">
+              <span><strong>SSH server</strong><br><small style="color:var(--muted)">Enable or disable the SSH (sshd) service on this box. Off by default. Apply to take effect.</small></span>
+              <button class="pill" :class="settings.ssh_enabled?'on':'off'" @click="setSsh(!settings.ssh_enabled)" x-text="settings.ssh_enabled?'enabled':'disabled'"></button>
+            </div>
+            <div style="margin-top:14px" :style="settings.ssh_enabled ? '' : 'opacity:.5'">
+              <strong>Listen on interfaces</strong>
+              <p class="section-sub" style="margin:4px 0 8px">Bind SSH to specific interfaces. Leave all unchecked to listen on every interface. Restricting to LAN/OPT keeps SSH off the WAN. Remember to allow tcp/22 to-firewall on those interfaces in Rules.</p>
+              <div class="row" style="flex-wrap:wrap;gap:14px">
+                <template x-for="i in interfaces" :key="i.name">
+                  <label class="row" style="gap:6px;cursor:pointer">
+                    <input type="checkbox" :checked="sshListensOn(i.name)" @change="toggleSshListen(i.name)" :disabled="!settings.ssh_enabled" />
+                    <span x-text="i.name"></span>
+                    <small style="color:var(--muted)" x-text="i.device ? ('(' + i.device + ')') : ''"></small>
+                  </label>
+                </template>
               </div>
             </div>
           </div>
@@ -736,6 +833,83 @@
         <div class="row" style="justify-content:flex-end;margin-top:12px">
           <button class="btn ghost" @click="showModal=false">Cancel</button>
           <button class="btn primary" @click="saveRule()" x-text="editing ? 'Save' : 'Add Rule'"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== ZONE DEFINITION MODAL ===== -->
+    <div class="modal-bg" x-show="showZoneModal" @click.self="showZoneModal=false" x-cloak>
+      <div class="modal" style="width:460px">
+        <h3 x-text="zoneForm.editing ? ('Edit zone: ' + zoneForm.editing) : 'Add zone'"></h3>
+        <div class="form-grid">
+          <div class="field"><label>Name</label><input x-model="zoneForm.name" placeholder="trust / dmz / guest" /></div>
+          <div class="field"><label>Description</label><input x-model="zoneForm.description" placeholder="What this zone is" /></div>
+        </div>
+        <div class="field" style="margin-top:10px"><label>Interfaces in this zone</label>
+          <div class="row" style="flex-wrap:wrap;gap:10px">
+            <template x-for="i in interfaces" :key="i.name">
+              <label style="display:flex;align-items:center;gap:5px">
+                <input type="checkbox" :checked="zoneFormHas(i.name)" @change="zoneFormToggle(i.name)" />
+                <span x-text="i.name"></span>
+              </label>
+            </template>
+          </div>
+          <p class="section-sub" style="margin:6px 0 0;font-size:11px">An interface belongs to exactly one zone. Unchecking it everywhere makes it its own zone.</p>
+        </div>
+        <div class="err" x-show="zoneFormError" x-text="zoneFormError" style="margin:10px 0"></div>
+        <div class="row" style="justify-content:flex-end;margin-top:12px">
+          <button class="btn ghost" @click="showZoneModal=false">Cancel</button>
+          <button class="btn primary" @click="saveZone()" x-text="zoneForm.editing ? 'Save' : 'Add zone'"></button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== ZONE POLICY MODAL ===== -->
+    <div class="modal-bg" x-show="showPolicyModal" @click.self="showPolicyModal=false" x-cloak>
+      <div class="modal">
+        <h3>Add policy</h3>
+        <p class="section-sub" style="margin-top:0">Creates one rule per interface in the source zone, just above the Default Deny.</p>
+        <div class="form-grid">
+          <div class="field"><label>From zone</label>
+            <select x-model="policyForm.from_zone">
+              <option value="" disabled>choose…</option>
+              <template x-for="z in fromZoneOptions" :key="'pf-'+z"><option :value="z" x-text="zoneLabel(z)"></option></template>
+            </select>
+          </div>
+          <div class="field"><label>To zone</label>
+            <select x-model="policyForm.to_zone">
+              <option value="" disabled>choose…</option>
+              <template x-for="z in toZoneOptions" :key="'pt-'+z"><option :value="z" x-text="zoneLabel(z)"></option></template>
+            </select>
+          </div>
+          <div class="field"><label>Action</label>
+            <select x-model="policyForm.action"><option value="accept">Allow</option><option value="drop">Drop</option><option value="reject">Reject</option></select>
+          </div>
+          <div class="field" x-show="settings.ipv6_enabled"><label>Family</label>
+            <select x-model="policyForm.family">
+              <option value="ipv4">ipv4</option>
+              <option value="ipv6">ipv6</option>
+              <option value="both">ipv4+ipv6</option>
+            </select>
+          </div>
+          <div class="field"><label>Protocol</label>
+            <select x-model="policyForm.protocol"><option value="">any</option><option value="tcp">tcp</option><option value="udp">udp</option><option value="tcp_udp">tcp/udp</option><option value="icmp">icmp</option></select>
+          </div>
+          <div class="field mono"><label>Dest port (tcp/udp)</label><input x-model="policyForm.dest_port" placeholder="80,443 or 8000-8100" /></div>
+          <div class="field mono" x-show="policyForm.family!=='both'"><label>Source (IP/CIDR, blank=any)</label><input x-model="policyForm.source" placeholder="10.0.0.0/24" /></div>
+          <div class="field"><label>State</label>
+            <select x-model="policyForm.state"><option value="">any</option><option value="new">new</option><option value="established,related">established,related</option></select>
+          </div>
+          <div class="field" style="grid-column:1/3"><label>Description</label><input x-model="policyForm.description" placeholder="What this policy is for" /></div>
+        </div>
+        <div class="row">
+          <label><input type="checkbox" x-model="policyForm.enabled" /> enabled</label>
+          <label><input type="checkbox" x-model="policyForm.log" /> log</label>
+        </div>
+        <div class="err" x-show="policyFormError" x-text="policyFormError" style="margin:10px 0"></div>
+        <div class="row" style="justify-content:flex-end;margin-top:12px">
+          <button class="btn ghost" @click="showPolicyModal=false">Cancel</button>
+          <button class="btn primary" @click="savePolicy()">Add policy</button>
         </div>
       </div>
     </div>

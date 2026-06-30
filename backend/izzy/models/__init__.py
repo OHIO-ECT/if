@@ -12,8 +12,14 @@ from .schemas import (
     Rule,
     Settings,
     User,
+    Zone,
 )
-from .validators import ConfigValidationError, validate_config, validate_ruleset
+from .validators import (
+    ConfigValidationError,
+    validate_config,
+    validate_ruleset,
+    validate_zones,
+)
 
 __all__ = [
     "CsvModel",
@@ -27,7 +33,9 @@ __all__ = [
     "Rule",
     "Settings",
     "User",
+    "Zone",
     "ConfigValidationError",
     "validate_config",
     "validate_ruleset",
+    "validate_zones",
 ]
