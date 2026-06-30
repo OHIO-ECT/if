@@ -15,6 +15,10 @@
 # never on a development machine. It removes:
 #   - VCS artifacts in the repo + live install (.git, .gitignore, git-go.sh,
 #     CLAUDE.md, .github, .gitattributes)
+#   - Exported config bundles      (the configs/ dir in the repo + live install,
+#                                  e.g. dev-izzy-config.zip - a dev artifact that
+#                                  may carry a specific lab setup; the live config
+#                                  tree /etc/izzy/config is separate and KEPT)
 #   - Claude Code state          ($HOME/.claude, $HOME/.claude.json, caches)
 #   - Developer tool caches/cfg   ($HOME/.cache, dev-tool dirs under $HOME/.config
 #                                  such as Code and github-copilot, $HOME/.copilot,
@@ -180,7 +184,7 @@ if ! $DRY_RUN && ! $ASSUME_YES; then
 fi
 
 echo
-echo "[1/8] VCS / repo artifacts"
+echo "[1/8] VCS / repo + developer artifacts"
 for loc in "${REPO_DIRS[@]}"; do
   [ -d "$loc" ] || continue
   purge "$loc/.git"
@@ -189,6 +193,12 @@ for loc in "${REPO_DIRS[@]}"; do
   purge "$loc/.github"
   purge "$loc/git-go.sh"
   purge "$loc/CLAUDE.md"
+  # Exported config bundles (configs/*.zip, e.g. the dev-izzy-config.zip used by
+  # `setup.sh --dev-config`) are a developer convenience that may carry a specific
+  # dev setup (static WAN IP, SSH-on, lab addressing). Strip the whole directory so
+  # it does not travel into a clean template. The live config tree (/etc/izzy/config)
+  # is separate and is NOT touched.
+  purge "$loc/configs"
 done
 
 echo

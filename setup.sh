@@ -18,6 +18,13 @@
 #   --yes            skip the "this reconfigures the box" confirmation prompt.
 #   --no-reboot      do not offer the end-of-run reboot (net.ifnames=0 needs one to
 #                    take effect; without it NICs stay ens* until the next reboot).
+#   --dev-config[=ZIP]  full build, then load a dev config tree from an exported zip
+#                    (default: configs/dev-izzy-config.zip) and reboot the box. This is
+#                    the "provision a box ready for me to work on" one-shot: it builds,
+#                    imports + applies the saved config, then reboots (so eth0.. naming
+#                    and izzy-detect's boot remap activate). Implies a full provision, so
+#                    it cannot be combined with --install-only. Honors --no-reboot to skip
+#                    the final reboot. The config is applied on the reboot regardless.
 #
 # WARNING: by default this flips interface management to NetworkManager, frees
 # port 53 from systemd-resolved, and applies a live nftables ruleset. That is the
@@ -39,6 +46,8 @@ KEEP_NETWORKD=0
 ASSUME_YES=0
 UPDATE=0
 NO_REBOOT=0
+DEV_CONFIG=0
+DEV_CONFIG_ZIP="$SCRIPT_DIR/configs/dev-izzy-config.zip"
 for arg in "$@"; do
   case "$arg" in
     --update) UPDATE=1 ;;
@@ -46,9 +55,20 @@ for arg in "$@"; do
     --keep-networkd) KEEP_NETWORKD=1 ;;
     --yes|-y) ASSUME_YES=1 ;;
     --no-reboot) NO_REBOOT=1 ;;
+    --dev-config) DEV_CONFIG=1 ;;
+    --dev-config=*) DEV_CONFIG=1; DEV_CONFIG_ZIP="${arg#*=}" ;;
     *) echo "unknown flag: $arg" >&2; exit 2 ;;
   esac
 done
+
+# --dev-config wants a full provision (it imports + applies a config tree, then reboots).
+# --install-only skips the live apply, and --update makes no config changes, so neither
+# composes with it. Fail fast rather than silently doing half the job.
+if [ "$DEV_CONFIG" -eq 1 ]; then
+  [ "$INSTALL_ONLY" -eq 0 ] || die "--dev-config cannot be combined with --install-only (it needs the full build + live apply)."
+  [ "$UPDATE" -eq 0 ] || die "--dev-config cannot be combined with --update (use a full run)."
+  [ -f "$DEV_CONFIG_ZIP" ] || die "--dev-config: config zip not found: $DEV_CONFIG_ZIP"
+fi
 
 log()  { printf '\033[0;32m[izzy]\033[0m %s\n' "$*"; }
 warn() { printf '\033[0;33m[izzy]\033[0m %s\n' "$*"; }
@@ -401,6 +421,18 @@ else
   warn "--install-only: skipping live firewall apply and the NetworkManager flip."
 fi
 
+# ---- 9b. load the dev config tree (--dev-config) ---------------------------
+# Overwrite the seeded tree with an exported config zip, commit it, and apply live.
+# Done before the services start (step 10) so izzy-backend comes up already serving the
+# imported config. The reboot at the end re-pins interfaces and reapplies regardless.
+if [ "$DEV_CONFIG" -eq 1 ]; then
+  log "Loading config from $DEV_CONFIG_ZIP ..."
+  IZZY_CONFIG_DIR="$CONFIG_DIR" IZZY_CONFIG_DEFAULTS="$APP_DIR/config-defaults" \
+    IZZY_VAR_DIR=/var/lib/izzy IZZY_RUN_DIR=/run/izzy IZZY_APPLY=on \
+    "$VENV_DIR/bin/izzy-ctl" import "$DEV_CONFIG_ZIP" \
+    || warn "config import reported a problem (see output above); the box still booted with the seeded tree."
+fi
+
 # ---- 10. start services ----------------------------------------------------
 log "Starting services..."
 # restart (not just enable --now) so a re-run applies updated code/unit/frontend.
@@ -427,7 +459,19 @@ echo "    Logs:     journalctl -u izzy-backend -f"
 # izzy-detect re-pins + re-applies the interfaces automatically. Only offer this on a
 # full provision, only when a non-eth NIC is still present (a reboot is actually
 # needed), and never non-interactively or with --no-reboot.
-if [ "$INSTALL_ONLY" -eq 0 ] && [ "$UPDATE" -eq 0 ]; then
+
+# --dev-config asked for "build, load config, reboot": reboot unconditionally (not just
+# when NICs need renaming, and without prompting), since the reboot is the requested
+# final step. --no-reboot is still honored as the escape hatch.
+if [ "$DEV_CONFIG" -eq 1 ]; then
+  echo
+  if [ "$NO_REBOOT" -eq 1 ]; then
+    warn "Dev config loaded. Reboot skipped (--no-reboot). Run 'sudo reboot' to finish."
+  else
+    log "Dev config loaded. Rebooting to activate eth0.. naming and reapply..."
+    reboot
+  fi
+elif [ "$INSTALL_ONLY" -eq 0 ] && [ "$UPDATE" -eq 0 ]; then
   needs_rename=0
   for d in $(ls /sys/class/net 2>/dev/null | sort); do
     case "$d" in lo|docker*|veth*|br-*|virbr*|tun*|tap*|vnet*|eth*) continue;; esac
