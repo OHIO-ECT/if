@@ -152,7 +152,7 @@ body {
 /* ---- layout ---- */
 .layout { display: flex; min-height: calc(100vh - 47px); }
 .sidebar {
-  width: 210px; flex-shrink: 0; padding: 16px 12px; border-right: 1px solid var(--border);
+  width: 150px; flex-shrink: 0; padding: 16px 10px; border-right: 1px solid var(--border);
   background: var(--panel);
 }
 .sidebar .heading { font-size: 11px; letter-spacing: .12em; color: var(--muted); text-transform: uppercase; margin: 6px 6px 10px; }
@@ -160,7 +160,7 @@ body {
   display: flex; align-items: center; justify-content: space-between;
   width: 100%; text-align: left; cursor: pointer;
   background: var(--panel); border: 1.5px solid var(--border); border-radius: 8px;
-  padding: 10px 12px; margin-bottom: 8px; color: var(--text); font-weight: 600;
+  padding: 10px 10px; margin-bottom: 8px; color: var(--text); font-weight: 600;
 }
 .navcard:hover { border-color: var(--green); }
 .navcard.active { border-color: var(--green); background: var(--green-soft); color: var(--green-dark); }
@@ -213,9 +213,12 @@ body {
 .zone.lan { border-color: var(--lan-line); }
 /* Tables hug their content (was width:100%, which stretched them and dumped the
    slack into big gaps between columns). */
-table.rules { width: auto; border-collapse: collapse; font-size: 13px; }
-table.rules th { text-align: left; color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; padding: 6px 5px; border-bottom: 1px solid var(--border); }
-table.rules td { padding: 7px 5px; border-bottom: 1px solid #efeee9; vertical-align: middle; }
+table.rules { width: auto; border-collapse: collapse; font-size: 12px; }
+table.rules th { text-align: left; color: var(--muted); font-weight: 600; font-size: 10px; text-transform: uppercase; padding: 6px 3px; border-bottom: 1px solid var(--border); }
+table.rules td { padding: 6px 3px; border-bottom: 1px solid #efeee9; vertical-align: middle; }
+/* Inputs/selects inside config tables inherit the (smaller) table font so the `size`
+   attribute (in ch) tracks the table density rather than the larger base font. */
+table.rules input, table.rules select { font-size: 12px; }
 /* Roomier columns for the dense, read-heavy tables (Rules list, Effective routes). */
 table.rules.spread th, table.rules.spread td { padding-left: 14px; padding-right: 14px; }
 table.rules tr.locked td { background: #f4f2ec; }
@@ -230,7 +233,7 @@ table.rules input:disabled, table.rules select:disabled { opacity: .45; cursor: 
    between them), with one divider under the pair (kept on the IPv6 row). */
 table.rules tr.no-bottom td { border-bottom: 0; }
 table.rules tr.iface-v6 td { padding-top: 0; }
-table.rules tr.iface-v6 td.v6-label { text-align: right; color: var(--muted); font-size: 11px; text-transform: uppercase; }
+table.rules tr.iface-v6 td.v6-label { text-align: right; color: var(--muted); font-size: 11px; text-transform: uppercase; white-space: nowrap; }
 /* Compact prefix-length (/NN) pull-down that sits next to its address box. */
 select.mask { width: 62px; margin-left: 4px; }
 .mono { font-family: var(--mono); }
