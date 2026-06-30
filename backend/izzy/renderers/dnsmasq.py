@@ -9,8 +9,27 @@ clients on that link autoconfigure from the interface's static prefix.
 
 from __future__ import annotations
 
+import ipaddress
+
 from .. import config
 from ..models import DhcpScope, DnsEntry, Interface, Settings
+
+
+def _iface_static_host(iface: Interface | None, want_v6: bool) -> str | None:
+    """The interface's configured static host IP of the requested family (used as the
+    local address of a DHCP relay). None when the interface has no static address of that
+    family - a relay needs a known local address, so a DHCP-client interface can't relay."""
+    if iface is None:
+        return None
+    addr = (iface.ipv6_address if want_v6 else iface.ipv4_address) or ""
+    addr = addr.strip()
+    if addr in ("", "dhcp", "slaac", "pd"):
+        return None
+    try:
+        host = ipaddress.ip_interface(addr)
+    except ValueError:
+        return None
+    return str(host.ip) if host.version == (6 if want_v6 else 4) else None
 
 
 def render_dnsmasq(
@@ -20,6 +39,7 @@ def render_dnsmasq(
     settings: Settings | None = None,
 ) -> str:
     dev_map = {i.name: i.device for i in interfaces}
+    iface_by_name = {i.name: i for i in interfaces}
     ipv6_on = settings.ipv6_enabled if settings else False
 
     lines = [
@@ -72,6 +92,17 @@ def render_dnsmasq(
         if device not in served:
             served.append(device)
         scope_lines.append(f"# DHCP scope: {scope.interface} ({scope.description})")
+        # Relay mode: forward DHCP on this interface to a central server instead of serving
+        # leases. dnsmasq dhcp-relay=<local iface addr>,<server>; the family follows the
+        # server address (a v6 relay only renders when IPv6 is in scope). The local address
+        # is the interface's static host of that family (a relay needs a known address).
+        if scope.mode == "relay" and scope.relay_server:
+            want_v6 = ipaddress.ip_address(scope.relay_server).version == 6
+            local = _iface_static_host(iface_by_name.get(scope.interface), want_v6)
+            if local and (ipv6_on or not want_v6):
+                scope_lines.append(f"dhcp-relay={local},{scope.relay_server}")
+            scope_lines.append("")
+            continue
         if scope.range_start and scope.range_end:
             scope_lines.append(
                 f"dhcp-range=set:{tag},{scope.range_start},{scope.range_end},{scope.lease_time}"

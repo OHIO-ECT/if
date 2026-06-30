@@ -393,6 +393,17 @@ function izzyApp() {
         this.toast("Saved.");
       } catch (e) { this.toast(this.errText(e), true); }
     },
+    // DHCP scope mode: 'server' shows the pool fields, 'relay' shows the upstream server.
+    // Clear the now-hidden side so a stale value can't trip the relay/server validator.
+    setDhcpMode(s, mode) {
+      s.mode = mode;
+      if (mode === 'relay') {
+        s.range_start = ''; s.range_end = ''; s.gateway = ''; s.dns = '';
+        s.ipv6_range_start = ''; s.ipv6_range_end = '';
+      } else {
+        s.relay_server = '';
+      }
+    },
     async setSsh(val) {
       // The settings PATCH syncs the SSH auto rules; reload rules so the group updates.
       try { this.settings = await api.patchSettings({ ssh_enabled: val }); await this.loadRules(); }

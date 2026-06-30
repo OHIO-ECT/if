@@ -13,7 +13,19 @@ is newly needed, and drops auto rules whose interface left the relevant mode.
 
 from __future__ import annotations
 
+import ipaddress
+
 from .models import Rule
+
+
+def _relay_family(scope) -> int | None:
+    """4 or 6 for a relay scope's upstream-server family, else None."""
+    if not scope.relay_server:
+        return None
+    try:
+        return ipaddress.ip_address(scope.relay_server).version
+    except ValueError:
+        return None
 
 # Fields that identify an auto rule's purpose (its "signature").
 _KEY = ("interface", "direction", "family", "protocol", "dest_port")
@@ -69,15 +81,19 @@ def desired_auto_rules(interfaces, settings, dhcp) -> list[dict]:
         if ipv6_on and (v6 == "dhcp" or (v6 == "slaac" and pd_downstream)):
             specs.append(_spec(name, "ipv6", "udp", "546", "DHCPv6 client"))
 
-        # --- server side: the box SERVES this interface ---
+        # --- server side: the box SERVES (or relays for) this interface ---
         scopes = scopes_by_iface.get(name, [])
+        # A relay listens for client DHCP just like a server: a v4 relay on udp/67, a v6
+        # relay on udp/547. Family follows the relay_server address.
+        relay_v4 = any(s.mode == "relay" and _relay_family(s) == 4 for s in scopes)
+        relay_v6 = any(s.mode == "relay" and _relay_family(s) == 6 for s in scopes)
         # A 'pd' downstream is a server side too: NM (method=shared) hands out the
         # delegated /64 via RA and answers DHCPv6 on the link.
         serves_ra = ipv6_on and (i.ipv6_ra or (pd_on and v6 == "pd"))
-        if any(s.range_start for s in scopes):
-            specs.append(_spec(name, "ipv4", "udp", "67", "DHCP server"))
-        if ipv6_on and (any(s.ipv6_range_start for s in scopes) or (pd_on and v6 == "pd")):
-            specs.append(_spec(name, "ipv6", "udp", "547", "DHCPv6 server"))
+        if any(s.range_start for s in scopes) or relay_v4:
+            specs.append(_spec(name, "ipv4", "udp", "67", "DHCP relay" if relay_v4 else "DHCP server"))
+        if ipv6_on and (any(s.ipv6_range_start for s in scopes) or relay_v6 or (pd_on and v6 == "pd")):
+            specs.append(_spec(name, "ipv6", "udp", "547", "DHCPv6 relay" if relay_v6 else "DHCPv6 server"))
         if serves_ra:
             # Send RAs / answer Router Solicitations + ND (same signature as the client
             # ICMPv6 rule, so it dedupes if the link is both).

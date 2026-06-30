@@ -275,7 +275,8 @@ class Interface(CsvModel):
 class DhcpScope(CsvModel):
     CSV_COLUMNS = [
         "interface", "range_start", "range_end", "lease_time",
-        "gateway", "dns", "ipv6_range_start", "ipv6_range_end", "enabled", "description",
+        "gateway", "dns", "ipv6_range_start", "ipv6_range_end",
+        "mode", "relay_server", "enabled", "description",
     ]
 
     interface: str
@@ -289,8 +290,26 @@ class DhcpScope(CsvModel):
     # Stateful DHCPv6 pool (handed out when IPv6 mode is on). Empty = no DHCPv6.
     ipv6_range_start: str = ""
     ipv6_range_end: str = ""
+    # 'server' = the box serves DHCP from the range(s) above (default). 'relay' = the box
+    # relays DHCP on this interface to a central server (relay_server) instead of serving
+    # leases itself, via dnsmasq dhcp-relay. relay_server's family (v4/v6) picks which.
+    mode: Literal["server", "relay"] = "server"
+    relay_server: str = ""
     enabled: bool = True
     description: str = ""
+
+    @field_validator("relay_server")
+    @classmethod
+    def _check_relay_server(cls, v: str) -> str:
+        if v:
+            try:
+                ipaddress.ip_address(v)
+            except ValueError:
+                raise ValueError(
+                    f"'relay_server' must be a bare IP address (the upstream DHCP server), "
+                    f"got {v!r}."
+                )
+        return v
 
     @field_validator("range_start", "range_end", "gateway")
     @classmethod
@@ -318,12 +337,23 @@ class DhcpScope(CsvModel):
 
     @model_validator(mode="after")
     def _check_ranges(self) -> "DhcpScope":
+        if self.mode == "relay":
+            if not self.relay_server:
+                raise ValueError(
+                    "a DHCP relay scope needs a 'relay_server' (the upstream DHCP server)."
+                )
+            if self.range_start or self.ipv6_range_start:
+                raise ValueError(
+                    "a DHCP relay scope must not also define a pool range: relay forwards to "
+                    "the upstream server instead of serving leases here."
+                )
+            return self
         if bool(self.range_start) != bool(self.range_end):
             raise ValueError("an IPv4 DHCP range needs both a start and an end address.")
         if bool(self.ipv6_range_start) != bool(self.ipv6_range_end):
             raise ValueError("an IPv6 DHCP range needs both a start and an end address.")
         if not (self.range_start or self.ipv6_range_start):
-            raise ValueError("a DHCP scope needs at least an IPv4 or an IPv6 range.")
+            raise ValueError("a DHCP scope needs at least an IPv4 or an IPv6 range (or mode=relay).")
         return self
 
     @field_validator("dns")

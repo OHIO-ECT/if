@@ -7,7 +7,21 @@ in v4 mode, and the locked Default Deny must remain the last, terminal row.
 
 from __future__ import annotations
 
+import ipaddress
+
 from .schemas import DhcpScope, Interface, Nptv6, PortForward, Route, Rule, Settings
+
+
+def _has_static_host(iface: Interface, want_v6: bool) -> bool:
+    """True if the interface carries a static host address of the given family (the local
+    address a DHCP relay forwards from)."""
+    addr = ((iface.ipv6_address if want_v6 else iface.ipv4_address) or "").strip()
+    if addr in ("", "dhcp", "slaac", "pd"):
+        return False
+    try:
+        return ipaddress.ip_interface(addr).version == (6 if want_v6 else 4)
+    except ValueError:
+        return False
 
 
 class ConfigValidationError(ValueError):
@@ -74,12 +88,23 @@ def validate_config(
     validate_ruleset(rules, interfaces, settings)
 
     iface_names = {i.name for i in interfaces}
+    iface_by_name = {i.name: i for i in interfaces}
     for scope in dhcp or []:
         if scope.interface not in iface_names:
             raise ConfigValidationError(
                 f"DHCP scope references interface {scope.interface!r}, which is not "
                 "defined in interfaces.csv."
             )
+        # A relay forwards from the interface's own address, so the interface must carry a
+        # static address of the upstream server's family (a DHCP-client interface can't relay).
+        if scope.mode == "relay" and scope.relay_server:
+            want_v6 = ipaddress.ip_address(scope.relay_server).version == 6
+            if not _has_static_host(iface_by_name[scope.interface], want_v6):
+                fam = "IPv6" if want_v6 else "IPv4"
+                raise ConfigValidationError(
+                    f"DHCP relay on {scope.interface!r} needs a static {fam} address on that "
+                    f"interface (the relay forwards from it); set one in Interfaces."
+                )
     for route in routes or []:
         if route.interface and route.interface not in iface_names:
             raise ConfigValidationError(

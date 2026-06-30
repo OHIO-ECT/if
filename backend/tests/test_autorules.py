@@ -4,6 +4,7 @@ import shutil
 
 from izzy import config
 from izzy.autorules import sync_auto_rules
+from izzy.models import DhcpScope
 from izzy.store import CsvStore
 
 
@@ -130,6 +131,15 @@ def test_pd_master_off_suppresses_pd_auto_rules(tmp_path):
     # No DHCPv6 server (547) on the downstream and no DHCPv6 client (546) on the uplink.
     assert not any(r.dest_port == "547" for r in auto)
     assert not any(r.interface == "WAN" and r.dest_port == "546" for r in auto)
+
+
+def test_dhcp_relay_creates_relay_auto_rule(tmp_path):
+    s = _store(tmp_path)
+    # Turn LAN's scope into a v4 relay; LAN has a static IP in the defaults.
+    s.save_dhcp([DhcpScope(interface="LAN", mode="relay", relay_server="192.0.2.50")])
+    sync_auto_rules(s)
+    relay = [r for r in _auto(s) if r.protocol == "udp" and r.dest_port == "67"]
+    assert relay and all(r.interface == "LAN" for r in relay)  # relay listens on udp/67
 
 
 def test_sync_preserves_disabled_state(tmp_path):

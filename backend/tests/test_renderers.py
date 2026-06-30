@@ -384,6 +384,31 @@ def test_nptv6_validation():
         Nptv6(internal_prefix="10.0.0.0/24", external_prefix="10.1.0.0/24")
 
 
+def test_dnsmasq_relay():
+    ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24")]
+    relay = DhcpScope(interface="LAN", mode="relay", relay_server="192.0.2.50")
+    out = render_dnsmasq([relay], [], ifaces, Settings())
+    # relay forwards from the interface's static IP to the upstream; no pool is served
+    assert "dhcp-relay=10.0.0.254,192.0.2.50" in out
+    assert "dhcp-range" not in out
+    # a v6 relay uses the interface's static v6 host, only when IPv6 is in scope
+    ifaces6 = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24",
+                         ipv6_address="2001:db8::1/64")]
+    relay6 = DhcpScope(interface="LAN", mode="relay", relay_server="2001:db8:99::50")
+    assert "dhcp-relay=2001:db8::1,2001:db8:99::50" in render_dnsmasq([relay6], [], ifaces6, Settings(protocol_mode="both"))
+    assert "dhcp-relay" not in render_dnsmasq([relay6], [], ifaces6, Settings(protocol_mode="ipv4"))
+
+
+def test_dhcpscope_relay_validation():
+    import pytest
+    DhcpScope(interface="LAN", mode="relay", relay_server="192.0.2.50")  # ok
+    with pytest.raises(Exception):  # relay needs an upstream server
+        DhcpScope(interface="LAN", mode="relay")
+    with pytest.raises(Exception):  # relay + pool is contradictory
+        DhcpScope(interface="LAN", mode="relay", relay_server="192.0.2.50",
+                  range_start="10.0.0.100", range_end="10.0.0.200")
+
+
 def test_jool_nat64_config():
     import json as _json
     # default prefix (64:ff9b::/96) + WAN ip as pool4

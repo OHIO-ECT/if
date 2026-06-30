@@ -459,32 +459,48 @@
         <div x-show="view==='dhcp'">
           <h2 class="section-title">DHCP Pools</h2>
           <p class="section-sub">Rendered into dnsmasq. For multiple DNS servers, comma-separate them in the DNS field (e.g. 8.8.8.8,8.8.4.4).</p>
+          <p class="section-sub">Set <strong>Mode</strong> to <strong>relay</strong> to forward DHCP on an interface to a central server instead of serving leases here.</p>
           <table class="rules">
-            <thead><tr><th>Enabled</th><th>Interface</th><th x-show="settings.ipv4_enabled">Start</th><th x-show="settings.ipv4_enabled">End</th><th>Lease</th><th x-show="settings.ipv4_enabled">Gateway</th><th x-show="settings.ipv4_enabled">DNS</th><th x-show="settings.ipv6_enabled" title="Stateful DHCPv6 pool start, e.g. 2001:db8::100. Leave blank for SLAAC-only (set RA on the interface instead).">IPv6 start</th><th x-show="settings.ipv6_enabled" title="Stateful DHCPv6 pool end, e.g. 2001:db8::200.">IPv6 end</th><th>Desc</th><th></th></tr></thead>
+            <thead><tr><th>Enabled</th><th>Interface</th><th title="server = the box hands out leases from the pool below. relay = the box forwards DHCP on this interface to the Relay server (no pool here).">Mode</th><th x-show="settings.ipv4_enabled">Start</th><th x-show="settings.ipv4_enabled">End</th><th>Lease</th><th x-show="settings.ipv4_enabled">Gateway</th><th x-show="settings.ipv4_enabled">DNS</th><th title="Relay mode only: the upstream DHCP server to forward to (IPv4 or, when IPv6 is on, IPv6). The interface needs a static address of that family.">Relay server</th><th>Desc</th><th></th></tr></thead>
             <tbody>
               <template x-for="(s,idx) in dhcp" :key="idx">
-                <tr>
+                <tr :class="{ 'no-bottom': settings.ipv6_enabled && s.mode==='server' }">
                   <td><button class="pill" :class="s.enabled?'on':'off'" @click="s.enabled=!s.enabled" x-text="s.enabled?'on':'off'"></button></td>
                   <td>
                     <select x-model="s.interface">
                       <template x-for="i in interfaces" :key="i.name"><option :value="i.name" x-text="i.name"></option></template>
                     </select>
                   </td>
-                  <td x-show="settings.ipv4_enabled"><input x-model="s.range_start" size="16" class="mono" placeholder="10.0.0.100" /></td>
-                  <td x-show="settings.ipv4_enabled"><input x-model="s.range_end" size="16" class="mono" placeholder="10.0.0.200" /></td>
-                  <td><input x-model="s.lease_time" size="5" placeholder="12h" title="Lease time = number + unit: s (seconds), m (minutes), h (hours), d (days), or 'infinite'. A bare number means seconds. Default 12h (12 hours)." /></td>
-                  <td x-show="settings.ipv4_enabled"><input x-model="s.gateway" size="16" class="mono" placeholder="10.0.0.254" /></td>
-                  <td x-show="settings.ipv4_enabled"><input x-model="s.dns" size="16" class="mono" placeholder="ip[,ip,...]" title="One or more DNS servers; comma-separate for multiple, e.g. 8.8.8.8,8.8.4.4" /></td>
-                  <td x-show="settings.ipv6_enabled"><input x-model="s.ipv6_range_start" size="20" class="mono" placeholder="2001:db8::100" title="Stateful DHCPv6 pool start (blank = no DHCPv6 on this scope)." /></td>
-                  <td x-show="settings.ipv6_enabled"><input x-model="s.ipv6_range_end" size="20" class="mono" placeholder="2001:db8::200" title="Stateful DHCPv6 pool end." /></td>
+                  <td><select :value="s.mode" @change="setDhcpMode(s,$event.target.value)"><option value="server">server</option><option value="relay">relay</option></select></td>
+                  <td x-show="settings.ipv4_enabled"><input x-model="s.range_start" x-show="s.mode==='server'" size="16" class="mono" placeholder="10.0.0.100" /></td>
+                  <td x-show="settings.ipv4_enabled"><input x-model="s.range_end" x-show="s.mode==='server'" size="16" class="mono" placeholder="10.0.0.200" /></td>
+                  <td><input x-model="s.lease_time" x-show="s.mode==='server'" size="5" placeholder="12h" title="Lease time = number + unit: s (seconds), m (minutes), h (hours), d (days), or 'infinite'. A bare number means seconds. Default 12h (12 hours)." /></td>
+                  <td x-show="settings.ipv4_enabled"><input x-model="s.gateway" x-show="s.mode==='server'" size="16" class="mono" placeholder="10.0.0.254" /></td>
+                  <td x-show="settings.ipv4_enabled"><input x-model="s.dns" x-show="s.mode==='server'" size="16" class="mono" placeholder="ip[,ip,...]" title="One or more DNS servers; comma-separate for multiple, e.g. 8.8.8.8,8.8.4.4" /></td>
+                  <td><input x-show="s.mode==='relay'" x-model="s.relay_server" size="16" class="mono" placeholder="192.0.2.50" title="Upstream DHCP server to relay to. IPv4, or IPv6 when IPv6 is on. The interface must have a static address of that family." /></td>
                   <td><input x-model="s.description" size="10" /></td>
                   <td><button class="btn sm danger" @click="removeRow('dhcp',idx)">✕</button></td>
+                </tr>
+                <!-- IPv6 pool on a second line directly under the IPv4 pool (like Interfaces):
+                     the IPv6 start/end sit under the Start/End columns. Server mode only. -->
+                <tr class="iface-v6" x-show="settings.ipv6_enabled && s.mode==='server'">
+                  <td></td>
+                  <td class="v6-label">IPv6</td>
+                  <td></td>
+                  <td><input x-model="s.ipv6_range_start" x-show="s.mode==='server'" size="20" class="mono" placeholder="2001:db8::100" title="Stateful DHCPv6 pool start (blank = no DHCPv6 on this scope; set RA on the interface for SLAAC-only)." /></td>
+                  <td><input x-model="s.ipv6_range_end" x-show="s.mode==='server'" size="20" class="mono" placeholder="2001:db8::200" title="Stateful DHCPv6 pool end." /></td>
+                  <td></td>
+                  <td></td>
+                  <td></td>
+                  <td></td>
+                  <td></td>
+                  <td></td>
                 </tr>
               </template>
             </tbody>
           </table>
           <div class="row" style="margin-top:10px">
-            <button class="btn" @click="addRow('dhcp',{interface:'LAN',range_start:'',range_end:'',lease_time:'12h',gateway:'',dns:'',ipv6_range_start:'',ipv6_range_end:'',enabled:true,description:''})">+ Row</button>
+            <button class="btn" @click="addRow('dhcp',{interface:'LAN',range_start:'',range_end:'',lease_time:'12h',gateway:'',dns:'',ipv6_range_start:'',ipv6_range_end:'',mode:'server',relay_server:'',enabled:true,description:''})">+ Row</button>
             <button class="btn primary" @click="saveResource('dhcp')">Save</button>
           </div>
         </div>
