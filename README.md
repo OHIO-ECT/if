@@ -138,4 +138,4 @@ The first test asserts the default tree compiles to the exact expected nft rules
 
 ## Out of scope (v1)
 
-Outbound/egress filtering, zone-based firewalling, VPN, IDS/IPS, QoS, HA, source-port matching, ICMP-type granularity, named aliases, and time-based rules. The free-text columns in `rules.csv` leave room to add aliases later without a schema change.
+Outbound/egress filtering, VPN, IDS/IPS, QoS, HA, source-port matching, ICMP-type granularity, named aliases, and time-based rules. (Zone-based firewalling is no longer fully out: an optional **Zones** view, switched on in Settings, presents a from-zone -> to-zone matrix as a lossless lens over the rules - it renders no `nft` of its own, so `rules.csv` stays the single source of truth.) The free-text columns in `rules.csv` leave room to add aliases later without a schema change.
