@@ -56,7 +56,10 @@ def render_dnsmasq(
     ]
 
     # --- DNS -----------------------------------------------------------------
-    upstreams = [d for d in dns if d.enabled and d.type == "upstream"]
+    # Upstreams are gated by the protocol focus: a v4 resolver is inert (unreachable) in
+    # IPv6-only mode, a v6 resolver when IPv6 is off. The family comes from the address.
+    upstreams = [d for d in dns if d.enabled and d.type == "upstream"
+                 and (ipv6_on if ":" in d.address else ipv4_on)]
     hosts = [d for d in dns if d.enabled and d.type == "host"]
     client6 = [d for d in dns if d.enabled and d.type == "client6"]
     if upstreams:
@@ -66,6 +69,12 @@ def render_dnsmasq(
     # Local records by type: A/AAAA -> address=, plus cname/mx/txt/ptr directives.
     _rec = {"CNAME": "cname", "MX": "mx-host", "TXT": "txt-record", "PTR": "ptr-record"}
     for h in hosts:
+        # An A record is IPv4 (suppressed in IPv6-only mode); an AAAA is IPv6 (suppressed
+        # when IPv6 is off). CNAME/MX/TXT/PTR are family-neutral and always render.
+        if h.record == "A" and not ipv4_on:
+            continue
+        if h.record == "AAAA" and not ipv6_on:
+            continue
         if h.record in ("A", "AAAA"):
             lines.append(f"address=/{h.name}/{h.address}")
         else:

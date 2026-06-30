@@ -432,6 +432,25 @@ def test_networkmanager_ipv6_only_disables_ipv4():
     assert "method=manual\naddress1=10.0.0.254/24" in both
 
 
+def test_dnsmasq_ipv6_only_drops_v4_dns():
+    dns = [
+        DnsEntry(type="upstream", address="8.8.8.8"),
+        DnsEntry(type="upstream", address="2001:4860:4860::8888"),
+        DnsEntry(type="host", record="A", name="ducky.lab", address="10.0.0.5"),
+        DnsEntry(type="host", record="AAAA", name="ducky.lab", address="2001:db8::5"),
+        DnsEntry(type="host", record="CNAME", name="www.lab", address="ducky.lab"),
+    ]
+    out = render_dnsmasq([], dns, [], Settings(protocol_mode="ipv6"))
+    assert "server=8.8.8.8" not in out                   # v4 upstream dropped
+    assert "server=2001:4860:4860::8888" in out          # v6 upstream kept
+    assert "address=/ducky.lab/10.0.0.5" not in out      # A record dropped
+    assert "address=/ducky.lab/2001:db8::5" in out       # AAAA kept
+    assert "cname=www.lab,ducky.lab" in out              # neutral record kept
+    # dual-stack keeps both families.
+    both = render_dnsmasq([], dns, [], Settings(protocol_mode="both"))
+    assert "server=8.8.8.8" in both and "address=/ducky.lab/10.0.0.5" in both
+
+
 def test_dnsmasq_ipv6_only_no_v4_dhcp():
     ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24",
                         ipv6_address="2001:db8::1/64")]

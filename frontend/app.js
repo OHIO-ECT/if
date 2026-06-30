@@ -159,13 +159,21 @@ function izzyApp() {
     isManaged(r) {
       return r.auto || (!r.locked && (r.state || "").includes("established"));
     },
+    // Protocol-focus scope for a rule's family: an ipv6 rule needs IPv6 on, an ipv4 rule
+    // needs IPv4 on; both/any always show (the management rules + Default Deny). So an
+    // IPv6-only focus hides the IPv4 rules (they are not rendered either - see U14).
+    familyInScope(r) {
+      if (r.family === 'ipv6') return this.settings.ipv6_enabled;
+      if (r.family === 'ipv4') return this.settings.ipv4_enabled;
+      return true;
+    },
     get visibleRules() {
       // Only the locked any/any Default Deny shows on every tab; other rules (incl. a
       // locked LAN anti-lockout rule) show on their own interface. Managed rules hidden.
       const isDeny = (r) => r.locked && r.interface === "any";
       const inView = (r) =>
         this.activeIface === "all" || r.interface === this.activeIface || isDeny(r);
-      const out = this.rules.filter((r) => inView(r) && !this.isManaged(r));
+      const out = this.rules.filter((r) => inView(r) && !this.isManaged(r) && this.familyInScope(r));
       if (this.activeIface !== "all") return out;
       // On the All tab, group by interface (WAN first, per the tab order), keeping
       // each interface's rules in their application order; "any" (Default Deny) last.
@@ -178,7 +186,20 @@ function izzyApp() {
     },
     get autoRules() {
       const inView = (r) => this.activeIface === "all" || r.interface === this.activeIface;
-      return this.rules.filter((r) => inView(r) && this.isManaged(r));
+      return this.rules.filter((r) => inView(r) && this.isManaged(r) && this.familyInScope(r));
+    },
+    // Protocol-focus visibility for a DNS entry: an A record / v4 upstream needs IPv4 on;
+    // an AAAA / IPv6 client DNS / v6 upstream needs IPv6 on; CNAME/MX/TXT/PTR are neutral.
+    dnsInScope(d) {
+      if (d.type === 'client6' || d.record === 'AAAA') return this.settings.ipv6_enabled;
+      if (d.record === 'A') return this.settings.ipv4_enabled;
+      if (d.type === 'upstream') return (d.address || '').includes(':') ? this.settings.ipv6_enabled : this.settings.ipv4_enabled;
+      return true;
+    },
+    // A CIDR / IP is in protocol-focus scope by family (used to hide v4 NAT entries in
+    // IPv6-only mode and vice versa).
+    cidrInScope(v) {
+      return (v || '').includes(':') ? this.settings.ipv6_enabled : this.settings.ipv4_enabled;
     },
     counterFor(id) {
       const c = this.counters[id];

@@ -47,6 +47,20 @@ def _default_wan_slaac(store: CsvStore) -> None:
         store.save_interfaces(ifaces)
 
 
+def _ensure_ducky_aaaa(store: CsvStore) -> None:
+    """On first IPv6 enable, mirror the default ducky.lab A record with an AAAA so the
+    teaching host resolves over IPv6 too. Idempotent: only added when a host A record named
+    'ducky.lab' exists and no AAAA for it does yet. The address is a documentation-prefix
+    placeholder (2001:db8::5, mirroring the A's .5 host) for the admin to repoint."""
+    dns = store.load_dns()
+    has_a = any(d.type == "host" and d.record == "A" and d.name == "ducky.lab" for d in dns)
+    has_aaaa = any(d.type == "host" and d.record == "AAAA" and d.name == "ducky.lab" for d in dns)
+    if has_a and not has_aaaa:
+        dns.append(DnsEntry(type="host", record="AAAA", name="ducky.lab", address="2001:db8::5",
+                            description="Static AAAA record"))
+        store.save_dns(dns)
+
+
 class SettingsUpdate(BaseModel):
     # Protocol focus: 'ipv4' | 'both' | 'ipv6'. ipv6_enabled is still accepted for
     # back-compat (true -> 'both', false -> 'ipv4').
@@ -139,6 +153,7 @@ def update_settings(body: SettingsUpdate) -> dict:
     if s.ipv6_enabled and not was_ipv6:
         _ensure_google_ipv6_upstreams(store)
         _default_wan_slaac(store)
+        _ensure_ducky_aaaa(store)
     store.save_settings(s)
     # Reconcile auto rules so IPv6 SLAAC/DHCPv6 client rules appear/disappear with the
     # protocol mode (settings is saved first so the sync reads the new mode).

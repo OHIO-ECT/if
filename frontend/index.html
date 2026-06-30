@@ -368,7 +368,7 @@
                 <thead><tr><th>Enabled</th><th>Network</th><th>Description</th><th></th></tr></thead>
                 <tbody>
                   <template x-for="(m,idx) in natmasq" :key="idx">
-                    <tr>
+                    <tr x-show="cidrInScope(m.network)">
                       <td><button class="pill" :class="m.enabled?'on':'off'" @click="m.enabled=!m.enabled" x-text="m.enabled?'on':'off'"></button></td>
                       <td><input x-model="m.network" size="22" class="mono" placeholder="10.0.0.0/24 or 2001:db8::/64" title="Source network to NAT, as a full CIDR (IPv4 like 10.0.0.0/24, or - when IPv6 is in scope - IPv6 like 2001:db8::/64)." /></td>
                       <td><input x-model="m.description" size="28" /></td>
@@ -393,7 +393,7 @@
             <thead><tr><th>Enabled</th><th>Interface</th><th>Proto</th><th>Ext port</th><th>Internal host</th><th>Int port</th><th>Source</th><th>Description</th><th></th></tr></thead>
             <tbody>
               <template x-for="(p,idx) in portforwards" :key="idx">
-                <tr>
+                <tr x-show="cidrInScope(p.internal_ip)">
                   <td><button class="pill" :class="p.enabled?'on':'off'" @click="p.enabled=!p.enabled" x-text="p.enabled?'on':'off'"></button></td>
                   <td>
                     <select x-model="p.interface">
@@ -523,7 +523,7 @@
             <thead><tr><th>Enabled</th><th title="upstream = a resolver the box forwards to. host = a local DNS record. IPv6 client DNS = advertised to IPv6 clients.">Kind</th><th title="DNS record type (host records only): A/AAAA = name to IP, CNAME = alias, MX = mail server, TXT = text, PTR = reverse name.">Type</th><th>Name</th><th>Value</th><th>Description</th><th></th></tr></thead>
             <tbody>
               <template x-for="(d,idx) in dns" :key="idx">
-                <tr>
+                <tr x-show="dnsInScope(d)">
                   <td><button class="pill" :class="d.enabled?'on':'off'" @click="d.enabled=!d.enabled" x-text="d.enabled?'on':'off'"></button></td>
                   <td>
                     <select x-model="d.type">

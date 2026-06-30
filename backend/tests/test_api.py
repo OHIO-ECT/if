@@ -161,6 +161,21 @@ def test_enabling_ipv6_seeds_google_v6_dns(client):
     assert len(again) == 2
 
 
+def test_enabling_ipv6_seeds_ducky_aaaa(client):
+    def ducky_aaaa():
+        dns = client.get("/api/v1/dns", headers=AUTH).json()
+        return [d for d in dns if d["type"] == "host" and d["record"] == "AAAA" and d["name"] == "ducky.lab"]
+
+    assert not ducky_aaaa()                       # only the A record at the IPv4 baseline
+    client.patch("/api/v1/settings", headers=AUTH, json={"protocol_mode": "both"})
+    seeded = ducky_aaaa()
+    assert len(seeded) == 1 and seeded[0]["enabled"]
+    # idempotent: toggling IPv6 off then on does not add a second AAAA
+    client.patch("/api/v1/settings", headers=AUTH, json={"protocol_mode": "ipv4"})
+    client.patch("/api/v1/settings", headers=AUTH, json={"protocol_mode": "ipv6"})
+    assert len(ducky_aaaa()) == 1
+
+
 def test_ssh_settings_roundtrip(client):
     # defaults: off, listen on all (empty list)
     s = client.get("/api/v1/settings", headers=AUTH).json()
