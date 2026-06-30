@@ -227,6 +227,9 @@ table.rules tr.disabled td { opacity: .5; }
 table.rules tr.disabled td.rule-order { opacity: 1; }
 /* A disabled rule is still editable, so keep its Edit/remove buttons readable. */
 table.rules tr.disabled td.rule-actions { opacity: 1; }
+/* Keep Edit + remove (X) on one line, right-aligned (X last in markup => far right), so a
+   stretched Match column can't squeeze the action cell and wrap them on top of each other. */
+table.rules td.rule-actions { white-space: nowrap; text-align: right; }
 /* A disabled input (e.g. IPv4/Gateway while the DHCP client is on) reads as grayed out. */
 table.rules input:disabled, table.rules select:disabled { opacity: .45; cursor: not-allowed; }
 /* Interfaces page: the IPv6 line tucks directly under its IPv4 line (no divider
