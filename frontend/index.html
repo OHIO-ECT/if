@@ -155,12 +155,12 @@
               <p class="section-sub" x-show="showAutoRules" x-cloak style="margin:6px 0 0;font-size:11px">System-managed rules, hidden from the main list: <strong>auto</strong> rules the firewall builds from interface / protocol config (DHCP / SLAAC / DHCPv6 client + DHCP / DNS / DHCPv6 / SSH server) and <strong>return</strong>-traffic (established/related) rules. Disable to experiment; you cannot delete them.</p>
             </div>
 
-            <table class="rules spread">
+            <table class="rules spread" style="width:100%">
               <thead>
                 <tr>
                   <th style="width:60px">Order</th>
                   <th>Enabled</th>
-                  <th>Match</th>
+                  <th style="width:100%">Match</th>
                   <th x-show="activeIface==='all'">Iface</th>
                   <th x-show="settings.ipv6_enabled">Family</th>
                   <th>Direction</th>
@@ -178,7 +178,7 @@
                       <button class="btn sm ghost" :disabled="r.locked" @click="move(r,'down')">▼</button>
                     </td>
                     <td><button class="pill" :class="r.enabled?'on':'off'" :disabled="r.locked" @click="toggleEnabled(r)" x-text="r.enabled?'on':'off'"></button></td>
-                    <td>
+                    <td style="width:100%">
                       <span class="rule-comment" x-text="r.description || matchSummary(r)" :title="r.description || ''"></span>
                       <div class="mono" style="font-size:11px;color:var(--muted)" x-show="r.description" x-text="matchSummary(r)"></div>
                     </td>
@@ -469,8 +469,8 @@
           <p class="section-sub">Rendered into dnsmasq. For multiple DNS servers, comma-separate them in the DNS field (e.g. 8.8.8.8,8.8.4.4).</p>
           <p class="section-sub">Set <strong>Mode</strong> to <strong>relay</strong> to forward DHCP on an interface to a central server instead of serving leases here.</p>
           <div style="overflow-x:auto">
-          <table class="rules">
-            <thead><tr><th>Enabled</th><th>Interface</th><th title="server = the box hands out leases from the pool below. relay = the box forwards DHCP on this interface to the Relay server (no pool here).">Mode</th><th x-show="settings.ipv4_enabled">Start</th><th x-show="settings.ipv4_enabled">End</th><th>Lease</th><th x-show="settings.ipv4_enabled">Gateway</th><th x-show="settings.ipv4_enabled">DNS</th><th x-show="dhcp.some(s => s.mode==='relay')" x-cloak title="Relay mode only: the upstream DHCP server to forward to (IPv4 or, when IPv6 is on, IPv6). The interface needs a static address of that family.">Relay server</th><th>Desc</th><th></th></tr></thead>
+          <table class="rules" style="width:100%">
+            <thead><tr><th>Enabled</th><th>Interface</th><th title="server = the box hands out leases from the pool below. relay = the box forwards DHCP on this interface to the Relay server (no pool here).">Mode</th><th x-show="settings.ipv4_enabled">Start</th><th x-show="settings.ipv4_enabled">End</th><th>Lease</th><th x-show="settings.ipv4_enabled">Gateway</th><th x-show="settings.ipv4_enabled">DNS</th><th x-show="dhcp.some(s => s.mode==='relay')" x-cloak title="Relay mode only: the upstream DHCP server to forward to (IPv4 or, when IPv6 is on, IPv6). The interface needs a static address of that family.">Relay server</th><th>Description</th><th></th></tr></thead>
               <template x-for="(s,idx) in dhcp" :key="idx">
                 <tbody>
                 <tr :class="{ 'no-bottom': settings.ipv6_enabled && s.mode==='server' }">
@@ -485,9 +485,9 @@
                   <td x-show="settings.ipv4_enabled"><input x-model="s.range_end" x-show="s.mode==='server'" size="12" class="mono" placeholder="10.0.0.200" /></td>
                   <td><input x-model="s.lease_time" x-show="s.mode==='server'" size="5" placeholder="12h" title="Lease time = number + unit: s (seconds), m (minutes), h (hours), d (days), or 'infinite'. A bare number means seconds. Default 12h (12 hours)." /></td>
                   <td x-show="settings.ipv4_enabled"><input x-model="s.gateway" x-show="s.mode==='server'" size="16" class="mono" placeholder="10.0.0.254" /></td>
-                  <td x-show="settings.ipv4_enabled"><input x-model="s.dns" x-show="s.mode==='server'" size="16" class="mono" placeholder="ip[,ip,...]" title="One or more DNS servers; comma-separate for multiple, e.g. 8.8.8.8,8.8.4.4" /></td>
+                  <td x-show="settings.ipv4_enabled" style="width:30%"><input x-model="s.dns" x-show="s.mode==='server'" size="16" class="mono" style="width:100%" placeholder="ip[,ip,...]" title="One or more DNS servers; comma-separate for multiple, e.g. 8.8.8.8,8.8.4.4" /></td>
                   <td x-show="dhcp.some(s => s.mode==='relay')" x-cloak><input x-show="s.mode==='relay'" x-model="s.relay_server" size="22" class="mono" placeholder="192.0.2.50" title="Upstream DHCP server to relay to. IPv4, or IPv6 when IPv6 is on. The interface must have a static address of that family." /></td>
-                  <td><input x-model="s.description" size="10" /></td>
+                  <td style="width:30%"><input x-model="s.description" size="10" style="width:100%" /></td>
                   <td><button class="btn sm danger" @click="removeRow('dhcp',idx)">✕</button></td>
                 </tr>
                 <!-- IPv6 pool on a second line directly under the IPv4 pool (like Interfaces):
@@ -500,7 +500,7 @@
                   <td><input x-model="s.ipv6_range_end" x-show="s.mode==='server'" size="16" class="mono" placeholder="2001:db8::200" title="Stateful DHCPv6 pool end." /></td>
                   <td></td>
                   <td></td>
-                  <td><input x-model="s.ipv6_dns" x-show="s.mode==='server'" size="16" class="mono" placeholder="2001:db8::1[,...]" title="IPv6 DNS server(s) advertised to this scope's DHCPv6 clients (comma-separate for multiple). Blank = use the global IPv6 client DNS (DNS page)." /></td>
+                  <td><input x-model="s.ipv6_dns" x-show="s.mode==='server'" size="16" class="mono" style="width:100%" placeholder="2001:db8::1[,...]" title="IPv6 DNS server(s) advertised to this scope's DHCPv6 clients (comma-separate for multiple). Blank = use the global IPv6 client DNS (DNS page)." /></td>
                   <td x-show="dhcp.some(s => s.mode==='relay')" x-cloak></td>
                   <td></td>
                   <td></td>
@@ -519,7 +519,7 @@
         <div x-show="view==='dns'">
           <h2 class="section-title">DNS</h2>
           <p class="section-sub"><strong>upstream</strong> = a resolver the box forwards to; <strong>host</strong> = a local record (the <strong>Type</strong> column picks A/AAAA/CNAME/MX/TXT/PTR)<span x-show="settings.ipv6_enabled">; <strong>IPv6 client DNS</strong> = a DNS server advertised to SLAAC/DHCPv6 clients</span>. Rendered into dnsmasq.</p>
-          <table class="rules">
+          <table class="rules" style="width:100%">
             <thead><tr><th>Enabled</th><th title="upstream = a resolver the box forwards to. host = a local DNS record. IPv6 client DNS = advertised to IPv6 clients.">Kind</th><th title="DNS record type (host records only): A/AAAA = name to IP, CNAME = alias, MX = mail server, TXT = text, PTR = reverse name.">Type</th><th>Name</th><th>Value</th><th>Description</th><th></th></tr></thead>
             <tbody>
               <template x-for="(d,idx) in dns" :key="idx">
@@ -542,9 +542,9 @@
                       <option value="PTR">PTR</option>
                     </select>
                   </td>
-                  <td><input x-model="d.name" :disabled="d.type!=='host'" size="14" class="mono" :placeholder="d.type==='host' ? 'ducky.lab' : '(n/a)'" /></td>
-                  <td><input x-model="d.address" size="20" class="mono" :placeholder="dnsValuePlaceholder(d)" :title="dnsValueHint(d)" /></td>
-                  <td><input x-model="d.description" size="20" /></td>
+                  <td style="width:22%"><input x-model="d.name" :disabled="d.type!=='host'" size="14" class="mono" style="width:100%" :placeholder="d.type==='host' ? 'ducky.lab' : '(n/a)'" /></td>
+                  <td style="width:39%"><input x-model="d.address" size="20" class="mono" style="width:100%" :placeholder="dnsValuePlaceholder(d)" :title="dnsValueHint(d)" /></td>
+                  <td style="width:39%"><input x-model="d.description" size="20" style="width:100%" /></td>
                   <td><button class="btn sm danger" @click="removeRow('dns',idx)">✕</button></td>
                 </tr>
               </template>
