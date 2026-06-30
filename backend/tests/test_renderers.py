@@ -201,6 +201,26 @@ def test_dnsmasq_dhcpv6_pool():
     assert "enable-ra" not in off
 
 
+def test_dnsmasq_ra_rdnss():
+    ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24",
+                        ipv6_address="2001:db8::1/64", ipv6_ra=True,
+                        ipv6_ra_dns="2001:db8::1,2001:db8::53")]
+    out = render_dnsmasq([], [], ifaces, Settings(protocol_mode="both"))
+    # the ra-only range is tagged and the RDNSS option is scoped to that tag
+    assert "dhcp-range=set:ra-lan,::,constructor:eth1,ra-only" in out
+    assert "dhcp-option=tag:ra-lan,option6:dns-server,[2001:db8::1],[2001:db8::53]" in out
+    # without ra_dns the range stays untagged (plain ra-only), no per-iface RDNSS
+    plain = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24",
+                       ipv6_address="2001:db8::1/64", ipv6_ra=True)]
+    out2 = render_dnsmasq([], [], plain, Settings(protocol_mode="both"))
+    assert "dhcp-range=::,constructor:eth1,ra-only" in out2
+    assert "option6:dns-server" not in out2
+    # validator: an IPv4 address in ipv6_ra_dns is rejected
+    import pytest
+    with pytest.raises(Exception):
+        Interface(name="LAN", device="eth1", ipv6_ra_dns="8.8.8.8")
+
+
 def test_dnsmasq_per_scope_ipv6_dns():
     ifaces = [Interface(name="LAN", device="eth1", ipv4_address="10.0.0.254/24",
                         ipv6_address="2001:db8::1/64")]

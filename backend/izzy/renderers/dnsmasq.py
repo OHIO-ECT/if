@@ -142,7 +142,17 @@ def render_dnsmasq(
             if iface.device not in served:
                 served.append(iface.device)
             ra_lines.append(f"# IPv6 RA / SLAAC: {iface.name} ({v6})")
-            ra_lines.append(f"dhcp-range=::,constructor:{iface.device},ra-only")
+            ra_dns = (iface.ipv6_ra_dns or "").strip()
+            if ra_dns:
+                # Per-interface RDNSS (RFC 8106): advertise these DNS servers in this
+                # link's RA, independent of any DHCPv6 pool. Tag the ra-only range and
+                # scope the option6:dns-server to that tag.
+                ra_tag = f"ra-{iface.name.lower()}"
+                ra_lines.append(f"dhcp-range=set:{ra_tag},::,constructor:{iface.device},ra-only")
+                servers = ",".join(f"[{a.strip()}]" for a in ra_dns.split(",") if a.strip())
+                ra_lines.append(f"dhcp-option=tag:{ra_tag},option6:dns-server,{servers}")
+            else:
+                ra_lines.append(f"dhcp-range=::,constructor:{iface.device},ra-only")
             ra_lines.append("")
 
     # enable-ra is global; emit once when any RA prefix OR stateful DHCPv6 pool exists

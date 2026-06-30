@@ -330,6 +330,7 @@
                     <button x-show="isIpv6Static(i)" class="pill" :class="i.ipv6_ra?'on':'off'" @click="i.ipv6_ra=!i.ipv6_ra"
                             x-text="i.ipv6_ra?'RA on':'RA off'"
                             title="Advertise this prefix on the link (Router Advertisements) so clients autoconfigure their IPv6 address via SLAAC. Static prefix only."></button>
+                    <input x-show="isIpv6Static(i) && i.ipv6_ra" x-model="i.ipv6_ra_dns" size="14" class="mono" placeholder="RA DNS 2001:db8::1" title="Per-interface RDNSS (RFC 8106): IPv6 DNS server(s) advertised in this link's Router Advertisements (comma-separate for multiple). Lets SLAAC-only clients learn DNS without DHCPv6. Blank = use the global IPv6 client DNS (DNS page)." />
                     <input x-show="isIpv6Uplink(i) && settings.ipv6_pd_enabled" x-model="i.ipv6_pd_hint" size="10" class="mono" placeholder="PD ::/56" title="Optional DHCPv6 prefix-delegation hint. Set a size like ::/56 to request a delegated prefix from upstream; leave blank for none. Downstream links set their IPv6 mode to PD to receive a sub-prefix." />
                   </td>
                   <td></td>
@@ -338,7 +339,7 @@
               </template>
           </table>
           <div class="row" style="margin-top:10px">
-            <button class="btn" @click="addRow('interfaces',{name:'',device:'',ipv4_address:'dhcp',ipv4_gateway:'',ipv6_address:'',ipv6_gateway:'',ipv6_ra:false,ipv6_pd_hint:'',enabled:true,description:''})">+ Row</button>
+            <button class="btn" @click="addRow('interfaces',{name:'',device:'',ipv4_address:'dhcp',ipv4_gateway:'',ipv6_address:'',ipv6_gateway:'',ipv6_ra:false,ipv6_ra_dns:'',ipv6_pd_hint:'',enabled:true,description:''})">+ Row</button>
             <button class="btn primary" @click="saveResource('interfaces')">Save</button>
             <div style="flex:1"></div>
             <button class="btn" @click="autodetectInterfaces()">Populate from system NICs</button>
@@ -488,7 +489,7 @@
                      the IPv6 start/end sit under the Start/End columns. Server mode only. -->
                 <tr class="iface-v6" x-show="settings.ipv6_enabled && s.mode==='server'">
                   <td></td>
-                  <td class="v6-label">IPv6</td>
+                  <td class="v6-label">IPv6-DHCPv6</td>
                   <td></td>
                   <td><input x-model="s.ipv6_range_start" x-show="s.mode==='server'" size="20" class="mono" placeholder="2001:db8::100" title="Stateful DHCPv6 pool start (blank = no DHCPv6 on this scope; set RA on the interface for SLAAC-only)." /></td>
                   <td><input x-model="s.ipv6_range_end" x-show="s.mode==='server'" size="20" class="mono" placeholder="2001:db8::200" title="Stateful DHCPv6 pool end." /></td>

@@ -172,7 +172,7 @@ class Rule(CsvModel):
 class Interface(CsvModel):
     CSV_COLUMNS = [
         "name", "device", "ipv4_address", "ipv4_gateway",
-        "ipv6_address", "ipv6_gateway", "ipv6_ra", "ipv6_pd_hint",
+        "ipv6_address", "ipv6_gateway", "ipv6_ra", "ipv6_ra_dns", "ipv6_pd_hint",
         "enabled", "description",
     ]
 
@@ -190,6 +190,11 @@ class Interface(CsvModel):
     # Advertise this interface's static IPv6 prefix via Router Advertisements so
     # clients autoconfigure (SLAAC). Only meaningful with a static ipv6_address.
     ipv6_ra: bool = False
+    # Per-interface RDNSS (RFC 8106): IPv6 DNS server(s) advertised in this link's Router
+    # Advertisements (comma-separated bare v6 IPs). Only meaningful with ipv6_ra on; lets
+    # SLAAC-only clients learn DNS without DHCPv6. Empty = no RA DNS (clients fall back to
+    # the global option6:dns-server, i.e. the DNS-page client6 entries).
+    ipv6_ra_dns: str = ""
     # DHCPv6 prefix-delegation size hint, e.g. '::/56'. Set on the uplink (a slaac/dhcp
     # link) to request a prefix of that length from upstream; empty = no hint (the server
     # default size). Downstream links use ipv6_address='pd' to receive a sub-prefix.
@@ -256,6 +261,23 @@ class Interface(CsvModel):
                     f"'ipv6_pd_hint' must be an IPv6 prefix, not IPv4 (got {v!r})."
                 )
         return v
+
+    @field_validator("ipv6_ra_dns")
+    @classmethod
+    def _check_ra_dns(cls, v: str) -> str:
+        """One or more bare IPv6 addresses, comma-separated (advertised as RA RDNSS)."""
+        parts = [p.strip() for p in v.split(",") if p.strip()]
+        for part in parts:
+            try:
+                addr = ipaddress.ip_address(part)
+            except ValueError:
+                raise ValueError(
+                    f"'ipv6_ra_dns' must be one or more bare IPv6 addresses, comma-separated "
+                    f"(got {v!r})."
+                )
+            if addr.version != 6:
+                raise ValueError(f"'ipv6_ra_dns' must be IPv6, not IPv4 (got {part!r}).")
+        return ",".join(parts)
 
     @field_validator("ipv6_gateway")
     @classmethod
