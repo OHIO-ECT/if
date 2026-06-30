@@ -462,8 +462,8 @@
           <p class="section-sub">Set <strong>Mode</strong> to <strong>relay</strong> to forward DHCP on an interface to a central server instead of serving leases here.</p>
           <table class="rules">
             <thead><tr><th>Enabled</th><th>Interface</th><th title="server = the box hands out leases from the pool below. relay = the box forwards DHCP on this interface to the Relay server (no pool here).">Mode</th><th x-show="settings.ipv4_enabled">Start</th><th x-show="settings.ipv4_enabled">End</th><th>Lease</th><th x-show="settings.ipv4_enabled">Gateway</th><th x-show="settings.ipv4_enabled">DNS</th><th title="Relay mode only: the upstream DHCP server to forward to (IPv4 or, when IPv6 is on, IPv6). The interface needs a static address of that family.">Relay server</th><th>Desc</th><th></th></tr></thead>
-            <tbody>
               <template x-for="(s,idx) in dhcp" :key="idx">
+                <tbody>
                 <tr :class="{ 'no-bottom': settings.ipv6_enabled && s.mode==='server' }">
                   <td><button class="pill" :class="s.enabled?'on':'off'" @click="s.enabled=!s.enabled" x-text="s.enabled?'on':'off'"></button></td>
                   <td>
@@ -496,8 +496,8 @@
                   <td></td>
                   <td></td>
                 </tr>
+                </tbody>
               </template>
-            </tbody>
           </table>
           <div class="row" style="margin-top:10px">
             <button class="btn" @click="addRow('dhcp',{interface:'LAN',range_start:'',range_end:'',lease_time:'12h',gateway:'',dns:'',ipv6_range_start:'',ipv6_range_end:'',mode:'server',relay_server:'',enabled:true,description:''})">+ Row</button>
