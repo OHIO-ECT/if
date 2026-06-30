@@ -273,7 +273,7 @@
           <p class="section-sub">Logical name → kernel device. Everything else references the logical name.</p>
           <div style="overflow-x:auto">
           <table class="rules" style="width:100%">
-            <thead><tr><th>Enabled</th><th>Name</th><th>Device</th><th x-show="settings.ipv4_enabled" title="Turn the DHCP client on or off for this interface. On = the interface gets its IPv4 address automatically from an upstream DHCP server, and IPv4 and Gateway are grayed out. Off = enter a static address and gateway.">DHCP</th><th x-show="settings.ipv4_enabled" title="Static IPv4 host address (no mask), e.g. 10.0.0.254. To make the interface a DHCP client instead, turn on the DHCP toggle to the left.">IPv4</th><th x-show="settings.ipv4_enabled" title="Subnet mask as a prefix length (/8 .. /30). You can also type a full CIDR like 10.0.0.254/24 in the IPv4 box; the mask moves here when you leave the field.">Mask</th><th x-show="settings.ipv4_enabled">Gateway</th><th>Description</th><th></th></tr></thead>
+            <thead><tr><th>Enabled</th><th>Name</th><th>Device</th><th x-show="settings.ipv4_enabled" title="Turn the DHCP client on or off for this interface. On = the interface gets its IPv4 address automatically from an upstream DHCP server, and IPv4 and Gateway are grayed out. Off = enter a static address and gateway.">DHCP</th><th title="Static host address (no mask). In IPv6-only mode this column holds the IPv6 address." x-text="settings.ipv4_enabled ? 'IPv4' : 'IPv6'"></th><th title="Subnet mask as a prefix length. You can also type a full CIDR in the address box; the mask moves here when you leave the field.">Mask</th><th>Gateway</th><th>Description</th><th></th></tr></thead>
               <template x-for="(i,idx) in interfaces" :key="idx">
                 <tbody>
                 <tr :class="{ 'no-bottom': settings.ipv6_enabled }">
@@ -290,15 +290,15 @@
                     </select>
                   </td>
                   <td x-show="settings.ipv4_enabled"><button class="pill" :class="isDhcp(i)?'on':'off'" @click="toggleDhcp(i)" x-text="isDhcp(i)?'on':'off'"></button></td>
-                  <td x-show="settings.ipv4_enabled">
-                    <input :value="cidrIp(i,'ipv4_address')" @change="setCidrIp(i,'ipv4_address',$event.target.value)" size="16" class="mono" :disabled="isDhcp(i)" placeholder="10.0.0.254" title="Static IPv4 host address (no mask), e.g. 10.0.0.254. You may type a full CIDR like 10.0.0.254/24 - the mask moves to the Mask column when you leave the field. For DHCP, turn on the DHCP toggle." />
+                  <td>
+                    <input x-show="settings.ipv4_enabled" :value="cidrIp(i,'ipv4_address')" @change="setCidrIp(i,'ipv4_address',$event.target.value)" size="16" class="mono" :disabled="isDhcp(i)" placeholder="10.0.0.254" title="Static IPv4 host address (no mask), e.g. 10.0.0.254. You may type a full CIDR like 10.0.0.254/24 - the mask moves to the Mask column when you leave the field. For DHCP, turn on the DHCP toggle." />
                   </td>
-                  <td x-show="settings.ipv4_enabled">
-                    <select class="mask" :value="cidrPrefix(i,'ipv4_address')" @change="setCidrPrefix(i,'ipv4_address',$event.target.value)" :disabled="isDhcp(i)">
+                  <td>
+                    <select x-show="settings.ipv4_enabled" class="mask" :value="cidrPrefix(i,'ipv4_address')" @change="setCidrPrefix(i,'ipv4_address',$event.target.value)" :disabled="isDhcp(i)">
                       <template x-for="p in prefixes" :key="p"><option :value="p" x-text="'/'+p"></option></template>
                     </select>
                   </td>
-                  <td x-show="settings.ipv4_enabled"><input x-model="i.ipv4_gateway" size="16" class="mono" :disabled="isDhcp(i)" placeholder="10.0.0.1" /></td>
+                  <td><input x-show="settings.ipv4_enabled" x-model="i.ipv4_gateway" size="16" class="mono" :disabled="isDhcp(i)" placeholder="10.0.0.1" /></td>
                   <td style="width:100%"><input x-model="i.description" size="18" style="width:100%" /></td>
                   <td><button class="btn sm danger" @click="removeRow('interfaces',idx)">✕</button></td>
                 </tr>
@@ -319,7 +319,7 @@
                       <option value="static">static</option>
                     </select>
                   </td>
-                  <td></td>
+                  <td x-show="settings.ipv4_enabled"></td>
                   <td>
                     <input x-show="isIpv6Static(i)" :value="cidrIp(i,'ipv6_address')" @change="setCidrIp(i,'ipv6_address',$event.target.value)" size="16" class="mono" placeholder="2001:db8::1" title="Static IPv6 host address (no prefix), e.g. 2001:db8::1. You may type a full CIDR like 2001:db8::1/64 - the prefix moves to the Mask column when you leave the field." />
                     <input x-show="ipv6Mode(i)==='slaac' || ipv6Mode(i)==='dhcp'" :value="liveIpv6(i) || '(no address yet)'" disabled size="20" class="mono" title="Live IPv6 address learned via SLAAC/DHCPv6 (read-only). Refreshes when you open the Interfaces page." />
