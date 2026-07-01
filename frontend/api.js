@@ -80,6 +80,7 @@ export const api = {
   routesTable: () => req("GET", "/system/routes"),
   interfaceAddrs: () => req("GET", "/system/interface-addrs"),
   status: () => req("GET", "/system/status"),
+  report: () => req("GET", "/system/report"),
 
   // lifecycle
   configStatus: () => req("GET", "/config/status"),

@@ -42,6 +42,13 @@ function izzyApp() {
     diffText: "",
     observeTab: "ruleset",
 
+    // Reports: live-state text blocks a student copies into a lab report. sections come
+    // from GET /system/report (one per tab); reportInclude drives the All tab's checkbox
+    // config bar so sections can be suppressed before copy/paste.
+    report: { sections: [], loading: false },
+    reportTab: "interfaces",
+    reportInclude: {},
+
     dhcp: [],
     dns: [],
     portforwards: [],
@@ -478,6 +485,57 @@ function izzyApp() {
       } catch (e) { this.toast(this.errText(e), true); }
     },
     setObserveTab(t) { this.observeTab = t; this.loadObserve(); },
+
+    // ---- reports ----
+    async loadReport() {
+      this.report.loading = true;
+      try {
+        const r = await api.report();
+        this.report.sections = r.sections || [];
+        // Default every section to "included" in the All block, preserving any prior
+        // choice the student already toggled this session.
+        const inc = {};
+        for (const s of this.report.sections) inc[s.key] = this.reportInclude[s.key] !== false;
+        this.reportInclude = inc;
+        // Keep the active tab valid if the section set changed.
+        if (this.reportTab !== "all" && !this.report.sections.some((s) => s.key === this.reportTab)) {
+          this.reportTab = this.report.sections[0]?.key || "all";
+        }
+      } catch (e) { this.toast(this.errText(e), true); }
+      finally { this.report.loading = false; }
+    },
+    // The All tab's text: the included sections joined with labeled separators. A method
+    // (not a getter) so it re-evaluates when reportInclude checkboxes toggle.
+    reportAllText() {
+      return this.report.sections
+        .filter((s) => this.reportInclude[s.key])
+        .map((s) => `===== ${s.label} =====\n${s.text}`)
+        .join("\n\n\n");
+    },
+    // Copy to clipboard. Uses the async Clipboard API in secure contexts (https/localhost)
+    // and falls back to a hidden-textarea execCommand for plain-http LAN access.
+    async copyText(text, label) {
+      const val = text || "";
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(val);
+        } else {
+          const ta = document.createElement("textarea");
+          ta.value = val;
+          ta.style.position = "fixed";
+          ta.style.opacity = "0";
+          document.body.appendChild(ta);
+          ta.focus();
+          ta.select();
+          const ok = document.execCommand("copy");
+          document.body.removeChild(ta);
+          if (!ok) throw new Error("execCommand copy failed");
+        }
+        this.toast((label || "Text") + " copied to clipboard.");
+      } catch (e) {
+        this.toast("Copy failed - select the text and copy manually.", true);
+      }
+    },
     async rollbackTo(hash, short) {
       if (!confirm("Roll back to " + (short || hash) + "? This re-renders and reapplies.")) return;
       try { await api.rollback(hash); await this.loadAll(); this.toast("Rolled back."); }
@@ -779,6 +837,7 @@ function izzyApp() {
       this.view = v;
       if (v === "zones") this.loadZones();
       if (v === "observe") this.loadObserve();
+      if (v === "reports") this.loadReport();
       if (v === "interfaces") this.loadResource("interfaces");
       if (v === "dhcp") this.loadResource("dhcp");
       if (v === "dns") this.loadResource("dns");

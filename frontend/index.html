@@ -64,6 +64,9 @@
           <button class="menu-item" role="menuitem" @click="setView('observe'); open=false">
             <span class="mi-ic">📊</span><span>Observe</span>
           </button>
+          <button class="menu-item" role="menuitem" @click="setView('reports'); open=false">
+            <span class="mi-ic">🧾</span><span>Reports</span>
+          </button>
           <div class="menu-sep"></div>
           <a class="menu-item" role="menuitem" href="/docs/" target="_blank" rel="noopener" @click="open=false">
             <span class="mi-ic">📖</span><span>Docs</span>
@@ -107,6 +110,10 @@
         </button>
         <button class="navcard" :class="{active: view==='interfaces'}" @click="setView('interfaces')">
           <span>Interfaces</span><span class="ic">🔌</span>
+        </button>
+        <div class="heading">Report</div>
+        <button class="navcard" :class="{active: view==='reports'}" @click="setView('reports')">
+          <span>Reports</span><span class="ic">🧾</span>
         </button>
       </nav>
 
@@ -354,6 +361,46 @@
                 </template>
               </tbody>
             </table>
+          </div>
+        </div>
+
+        <!-- ===== REPORTS ===== -->
+        <div x-show="view==='reports'">
+          <h2 class="section-title">Reports</h2>
+          <p class="section-sub">Live command output for your lab report. Each tab is one area; copy it with the button in the corner. The All tab joins every area into one block - uncheck any you want to leave out first.</p>
+          <div class="tabs">
+            <template x-for="s in report.sections" :key="s.key">
+              <button class="tab" :class="{active: reportTab===s.key}" @click="reportTab=s.key" x-text="s.label"></button>
+            </template>
+            <button class="tab all" :class="{active: reportTab==='all'}" @click="reportTab='all'" style="margin-left:auto">All</button>
+          </div>
+
+          <!-- one panel per section -->
+          <template x-for="s in report.sections" :key="s.key">
+            <div class="zone" x-show="reportTab===s.key">
+              <div class="row" style="justify-content:space-between;margin-bottom:10px">
+                <strong x-text="s.label"></strong>
+                <button class="btn sm primary" @click="copyText(s.text, s.label)">Copy</button>
+              </div>
+              <pre class="pane" x-text="s.text || '(unavailable in this environment)'"></pre>
+            </div>
+          </template>
+
+          <!-- All: checkbox config bar + the joined block -->
+          <div class="zone" x-show="reportTab==='all'">
+            <div class="row" style="justify-content:space-between;margin-bottom:10px">
+              <strong>All reports</strong>
+              <button class="btn sm primary" @click="copyText(reportAllText(), 'All reports')">Copy</button>
+            </div>
+            <div class="row" style="gap:14px;margin-bottom:10px;padding:8px 10px;background:#eef3f1;border:1px solid var(--border);border-radius:8px">
+              <strong style="font-size:13px">Include:</strong>
+              <template x-for="s in report.sections" :key="s.key">
+                <label style="display:inline-flex;align-items:center;gap:5px;font-size:13px;cursor:pointer">
+                  <input type="checkbox" x-model="reportInclude[s.key]" /> <span x-text="s.label"></span>
+                </label>
+              </template>
+            </div>
+            <pre class="pane" x-text="reportAllText() || '(no sections selected)'"></pre>
           </div>
         </div>
 
