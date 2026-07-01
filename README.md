@@ -103,6 +103,10 @@ curl -u admin:admin http://<box-ip>/api/v1/system/counters   # live per-rule hit
 
 The highest-value teaching feature: per-rule live packet/byte counters next to each rule, the compiled `nft` ruleset shown beside the CSV, a log tail for rules with `log=true`, and the conntrack state table.
 
+## Reports
+
+A **Reports** page (left sidebar and Main Menu, below Observe) gathers the box's live state into copy-and-paste text blocks for a student's lab report. Backed by `GET /api/v1/system/report`, each tab is one area shown as a plain, concept-first table rather than raw tool syntax: **Interfaces** (from `nmcli`), **Routes** (sorted most-specific first, IPv6 gated on IPv6 mode), **Firewall** (the policy as interfaces x directions x rules with Allow/Drop/Reject, plus a Zone view of interfaces and from-zone -> to-zone policies when Zones are on), **NAT** (masquerade networks + port forwards), **DHCP & DNS** (scopes, upstreams/records, and live leases), **Status**, and the raw **Conntrack** and **Logs**. Each tab has a Copy button; the **All** tab joins the areas into one block, with a checkbox per area so a student can leave some out before copying.
+
 ## Development (no live apply)
 
 The whole daemon runs unprivileged against a temp tree with apply stubbed:

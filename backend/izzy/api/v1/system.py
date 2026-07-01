@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends
 from ... import config
 from ...apply import get_engine
 from ...store import CsvStore
+from ...zones import build_matrix
 from .auth import require_auth
 
 router = APIRouter(prefix="/system", tags=["system"], dependencies=[Depends(require_auth)])
@@ -331,31 +332,273 @@ def _report_routes() -> str:
     return "\n\n".join(parts)
 
 
+def _text_table(headers: list[str], rows: list[list[str]]) -> str:
+    """Render a fixed-width aligned text table: header, separator, then rows."""
+    widths = [len(h) for h in headers]
+    for r in rows:
+        for i, c in enumerate(r):
+            widths[i] = max(widths[i], len(str(c)))
+    def line(cells):
+        return "  ".join(str(c).ljust(widths[i]) for i, c in enumerate(cells)).rstrip()
+    sep = "  ".join("-" * w for w in widths)
+    return "\n".join([line(headers), sep, *[line(r) for r in rows]])
+
+
+def _match_fields_summary(source, destination, protocol, dest_port, state) -> str:
+    """Human-readable match, mirroring the Rules page's matchSummary()."""
+    parts = []
+    if source:
+        parts.append(f"from {source}")
+    if destination:
+        parts.append(f"to {destination}")
+    if protocol:
+        proto = "tcp/udp" if protocol == "tcp_udp" else protocol
+        parts.append(proto + (f":{dest_port}" if dest_port else ""))
+    if state:
+        parts.append(f"state {state}")
+    return " ".join(parts) if parts else "any"
+
+
+def _rule_match_summary(r) -> str:
+    return _match_fields_summary(r.source, r.destination, r.protocol, r.dest_port, r.state)
+
+
+def _rule_is_managed(r) -> bool:
+    # System-managed rules the UI hides by default: auto (DHCP / SLAAC / DHCPv6 client +
+    # server services) and unlocked established/related return-traffic rules.
+    return r.auto or (not r.locked and "established" in (r.state or ""))
+
+
 def _report_firewall() -> str:
-    return _cmd_block(["nft", "list", "ruleset"])
+    # Concept-first (not nft syntax): the firewall as interfaces x directions x rules.
+    # A firewall is a router that can say no - each interface reads its inbound rules top
+    # to bottom, first match wins, and anything unmatched falls through to Default Deny.
+    store = CsvStore()
+    s = store.load_settings()
+    ipv4_on, ipv6_on = s.ipv4_enabled, s.ipv6_enabled
+
+    def in_scope(fam: str) -> bool:
+        if fam == "ipv4":
+            return ipv4_on
+        if fam == "ipv6":
+            return ipv6_on
+        return True  # both / any render in whatever families are enabled
+
+    all_rules = store.load_rules()
+    order = [i.name for i in store.load_interfaces() if i.enabled]
+    rank = {name: idx for idx, name in enumerate(order)}
+    action_label = {"accept": "Allow", "drop": "Drop", "reject": "Reject"}
+
+    def grouped(subset):
+        # Group by interface (enabled order), Default Deny (interface 'any') last, keeping
+        # each interface's rules in their evaluation (CSV) order.
+        return [r for _, r in sorted(enumerate(subset),
+                key=lambda t: (rank.get(t[1].interface, len(order)), t[0]))]
+
+    in_scope_rules = [r for r in all_rules if in_scope(r.family)]
+    main = grouped([r for r in in_scope_rules if not _rule_is_managed(r)])
+    managed = grouped([r for r in in_scope_rules if _rule_is_managed(r)])
+
+    headers = ["#", "Interface", "Direction", "Action"]
+    if ipv6_on:
+        headers.append("Family")
+    headers += ["Match", "Enabled", "Description"]
+
+    def rows_for(subset):
+        out = []
+        for n, r in enumerate(subset, 1):
+            direction = "to firewall" if r.direction == "to-firewall" else "through"
+            row = [str(n), r.interface, direction, action_label.get(r.action, r.action)]
+            if ipv6_on:
+                row.append("ipv4+ipv6" if r.family == "both" else r.family)
+            desc = r.description or ("Default Deny" if (r.locked and r.interface == "any") else "")
+            row += [_rule_match_summary(r), "on" if r.enabled else "off", desc]
+            out.append(row)
+        return out
+
+    title = ("Firewall policy - inbound, first match wins (top to bottom per interface); "
+             "anything not matched falls through to the Default Deny.")
+    blocks = [f"{title}\n\n{_text_table(headers, rows_for(main))}"]
+    if managed:
+        blocks.append(
+            "System-managed rules (the firewall adds these for you: DHCP / SLAAC / DHCPv6 "
+            "clients and server services, plus established/related return traffic):\n"
+            + _text_table(headers, rows_for(managed)))
+    rules_block = "\n\n".join(blocks)
+    # In Zone mode, lead with the zone view (the same firewall grouped into zones); the
+    # per-interface rule table follows below it.
+    if s.zones_enabled:
+        zones_block = _firewall_zones_section(store, all_rules, in_scope, action_label)
+        return f"{zones_block}\n\n\n{rules_block}"
+    return rules_block
 
 
-def _report_nat() -> str:
-    # The NAT rules live in the prerouting (DNAT / port forwards) and postrouting
-    # (masquerade / NAT66 / NPTv6) chains of `table inet izzy`. Either chain may not
-    # exist when NAT is off; _cmd_block surfaces that as a note rather than failing.
+def _firewall_zones_section(store, all_rules, in_scope, action_label) -> str:
+    """Zone-mode addendum for the Firewall report: a Zone table (interfaces per zone) and
+    the from-zone -> to-zone policy table, derived from the same rules (build_matrix)."""
+    matrix = build_matrix(all_rules, store.load_zones(), store.load_interfaces())
+
+    # Zone definitions: explicit zones plus the self-zones for any unzoned interface.
+    zrows = [[z["name"], ", ".join(z["interfaces"]) or "(none)",
+              ", ".join(z["networks"]), z["description"]]
+             for z in matrix["zones"] + matrix["self_zones"]]
+    ztable = _text_table(["Zone", "Interfaces", "Networks", "Description"], zrows) if zrows else "(no zones defined)"
+
+    # Policies (each is one rule mapped to a from->to cell), non-managed + in scope, in
+    # matrix order (row zones x column zones).
+    rowrank = {z: i for i, z in enumerate(matrix["row_zones"])}
+    colrank = {z: i for i, z in enumerate(matrix["col_zones"])}
+    def managed(p):
+        return p["auto"] or (not p["locked"] and "established" in (p["state"] or ""))
+    pols = [p for p in matrix["policies"] if not managed(p) and in_scope(p["family"])]
+    pols.sort(key=lambda p: (rowrank.get(p["from_zone"], 99), colrank.get(p["to_zone"], 99)))
+    prows = [[p["from_zone"], p["to_zone"], action_label.get(p["action"], p["action"]),
+              _match_fields_summary(p["source"], p["destination"], p["protocol"], p["dest_port"], p["state"]),
+              "on" if p["enabled"] else "off", p["description"]] for p in pols]
+    ptable = _text_table(["From zone", "To zone", "Action", "Match", "Enabled", "Description"], prows) \
+        if prows else "(no zone policies)"
+
     return "\n\n".join([
-        _cmd_block(["nft", "list", "chain", "inet", config.NFT_TABLE, "prerouting"]),
-        _cmd_block(["nft", "list", "chain", "inet", config.NFT_TABLE, "postrouting"]),
+        "Zone view - the same firewall grouped into zones (a lossless lens over the rules below).",
+        "Zones (a zone is a named group of interfaces):\n" + ztable,
+        "Reserved zones: 'firewall' = the box itself (to-firewall rules); 'any' = the Default Deny wildcard.",
+        "Zone policies (read as: traffic from-zone -> to-zone):\n" + ptable,
     ])
 
 
+def _report_nat() -> str:
+    # Concept-first (not nft syntax): what NAT does at the WAN boundary, in three parts -
+    # source NAT (masquerade), destination NAT (port forwarding), and IPv6 NPTv6. Read
+    # from the same config the NAT page edits, so the report and the page always agree.
+    store = CsvStore()
+    s = store.load_settings()
+    ipv4_on, ipv6_on = s.ipv4_enabled, s.ipv6_enabled
+
+    def in_scope(v: str) -> bool:
+        # An address/CIDR is in scope when its family's protocol is enabled (blank = both).
+        if not v:
+            return True
+        return ipv6_on if ":" in v else ipv4_on
+
+    parts = ["NAT - rewriting addresses at the WAN boundary."]
+
+    # Source NAT (masquerade): inside networks share the WAN address outbound.
+    masq = [m for m in store.load_natmasq() if in_scope(m.network)]
+    lead = "Source NAT (masquerade): inside networks share the WAN address on the way out."
+    if not s.nat_enabled:
+        lead += "  [NAT is OFF in Settings - these are not applied.]"
+    if masq:
+        rows = [[m.network, "on" if m.enabled else "off", m.description] for m in masq]
+        tbl = _text_table(["Source network", "Enabled", "Description"], rows)
+    else:
+        tbl = "(none configured)"
+    parts.append(f"{lead}\n{tbl}")
+
+    # Destination NAT (port forwarding): expose an inside service to the outside.
+    pf = [p for p in store.load_portforwards() if in_scope(p.internal_ip)]
+    lead = "Port forwarding (destination NAT): expose an inside service to the outside."
+    if pf:
+        rows = []
+        for p in pf:
+            dest = f"{p.internal_ip}:{p.internal_port or p.external_port}"
+            rows.append([p.interface, p.protocol, p.external_port, dest,
+                         p.source or "any", "on" if p.enabled else "off", p.description])
+        tbl = _text_table(["Interface", "Proto", "Ext port", "-> Internal host:port",
+                           "Source", "Enabled", "Description"], rows)
+    else:
+        tbl = "(none configured)"
+    parts.append(f"{lead}\n{tbl}")
+
+    # NPTv6 (stateless 1:1 IPv6 prefix translation) - IPv6 only, so shown only when on.
+    if ipv6_on:
+        npt = store.load_nptv6()
+        lead = "NPTv6 (stateless 1:1 IPv6 prefix translation)."
+        if npt:
+            rows = [[n.interface, n.internal_prefix, n.external_prefix,
+                     "on" if n.enabled else "off", n.description] for n in npt]
+            tbl = _text_table(["Interface", "Internal prefix", "External prefix",
+                               "Enabled", "Description"], rows)
+        else:
+            tbl = "(none configured)"
+        parts.append(f"{lead}\n{tbl}")
+
+    return "\n\n".join(parts)
+
+
+def _dns_in_scope(d, ipv4_on: bool, ipv6_on: bool) -> bool:
+    # Mirrors the DNS page's dnsInScope: A / v4 upstream need IPv4; AAAA / client6 / v6
+    # upstream need IPv6; CNAME/MX/TXT/PTR are neutral. Order matches the frontend.
+    if d.type == "client6" or d.record == "AAAA":
+        return ipv6_on
+    if d.record == "A":
+        return ipv4_on
+    if d.type == "upstream":
+        return ipv6_on if ":" in (d.address or "") else ipv4_on
+    return True
+
+
 def _report_dhcpdns() -> str:
-    conf = _read_file(config.DNSMASQ_CONF_FILE) or "(not found)"
+    # Concept-first (not dnsmasq.conf syntax): DHCP hands out addresses per interface; DNS
+    # resolves names. Tables come from the DHCP/DNS config the pages edit, then the live
+    # leases are appended as evidence of who actually got an address.
+    store = CsvStore()
+    s = store.load_settings()
+    ipv4_on, ipv6_on = s.ipv4_enabled, s.ipv6_enabled
+    scopes = store.load_dhcp()
+    parts = ["DHCP - the firewall hands out addresses to clients on each interface."]
+
+    if ipv4_on:
+        rows = []
+        for sc in scopes:
+            if sc.mode == "relay":
+                pool, gw, dns = f"relay -> {sc.relay_server}", "", ""
+            else:
+                pool = f"{sc.range_start} - {sc.range_end}" if sc.range_start else "(no pool)"
+                gw, dns = sc.gateway, sc.dns
+            rows.append([sc.interface, sc.mode, pool, sc.lease_time, gw, dns,
+                         "on" if sc.enabled else "off", sc.description])
+        parts.append(_text_table(
+            ["Interface", "Mode", "Pool", "Lease", "Gateway", "DNS", "Enabled", "Description"], rows)
+            if rows else "(no DHCP scopes configured)")
+
+    if ipv6_on:
+        v6rows = [[sc.interface, f"{sc.ipv6_range_start} - {sc.ipv6_range_end}", sc.ipv6_dns,
+                   "on" if sc.enabled else "off", sc.description]
+                  for sc in scopes if sc.ipv6_range_start]
+        if v6rows:
+            parts.append("DHCPv6 pools:\n" + _text_table(
+                ["Interface", "IPv6 pool", "IPv6 DNS", "Enabled", "Description"], v6rows))
+
+    # ---- DNS ----
+    dns = [d for d in store.load_dns() if _dns_in_scope(d, ipv4_on, ipv6_on)]
+    parts.append("DNS - the firewall resolves names for clients.")
+    ups = [d for d in dns if d.type == "upstream"]
+    hosts = [d for d in dns if d.type == "host"]
+    client6 = [d for d in dns if d.type == "client6"]
+    if ups:
+        parts.append("Upstream resolvers (queries are forwarded here):\n" + _text_table(
+            ["Resolver", "Enabled", "Description"],
+            [[d.address, "on" if d.enabled else "off", d.description] for d in ups]))
+    if hosts:
+        parts.append("Static records (local name -> address):\n" + _text_table(
+            ["Type", "Name", "Address", "Enabled", "Description"],
+            [[d.record, d.name, d.address, "on" if d.enabled else "off", d.description] for d in hosts]))
+    if client6:
+        parts.append("IPv6 client DNS (advertised to clients):\n" + _text_table(
+            ["DNS server", "Enabled", "Description"],
+            [[d.address, "on" if d.enabled else "off", d.description] for d in client6]))
+    if not (ups or hosts or client6):
+        parts.append("(no DNS entries configured)")
+
+    # ---- live leases (evidence of who actually got an address) ----
     leases = ""
     for p in _LEASE_PATHS:
         leases = _read_file(p)
         if leases:
             break
-    return "\n\n".join([
-        f"# dnsmasq config ({config.DNSMASQ_CONF_FILE})\n{conf}",
-        f"# active DHCP leases\n{leases or '(no active leases)'}",
-    ])
+    parts.append("Active DHCP leases (live):\n" + (leases or "(no active leases)"))
+
+    return "\n\n".join(parts)
 
 
 def _report_status() -> str:

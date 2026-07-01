@@ -85,6 +85,24 @@
     position (keeping its addressing) and re-applies, so a renamed or cloned box
     self-heals on first boot - no manual "Populate from system NICs" needed.</p>
 
+    <h2>Reports</h2>
+    <p>The <strong>Reports</strong> page (in the left sidebar and the Main Menu, below
+    Observe) collects the box's live state into copy-and-paste text blocks for your lab
+    report. Each tab is one area, shown as a plain-language table rather than raw tool
+    output:</p>
+    <ul>
+      <li><strong>Interfaces</strong> - each interface and its addressing (from <code>nmcli</code>).</li>
+      <li><strong>Routes</strong> - the routing table, sorted most-specific first (the IPv6 table appears only when IPv6 is on).</li>
+      <li><strong>Firewall</strong> - the policy as interfaces &times; directions &times; rules (Allow / Drop / Reject, <code>through</code> / <code>to firewall</code>); in Zone mode it leads with the zone table and the from-zone &rarr; to-zone policies, then the per-interface rules.</li>
+      <li><strong>NAT</strong> - masquerade source networks and port forwards (external port &rarr; internal host:port).</li>
+      <li><strong>DHCP &amp; DNS</strong> - the DHCP scopes and DNS upstreams / records, plus the active leases.</li>
+      <li><strong>Status</strong> - hostname, kernel, and the box's feature flags.</li>
+      <li><strong>Conntrack</strong> and <strong>Logs</strong> - the live connection-tracking table and firewall log lines.</li>
+    </ul>
+    <p>Each tab has a <strong>Copy</strong> button. The <strong>All</strong> tab joins the
+    areas into one block, with a checkbox for each so you can leave some out before you
+    copy.</p>
+
     <h2>More</h2>
     <div class="cards">
       <a class="card" href="/conventions.html" target="_blank" rel="noopener">
