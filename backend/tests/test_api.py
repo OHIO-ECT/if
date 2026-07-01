@@ -192,6 +192,43 @@ def test_ssh_settings_roundtrip(client):
     assert bad.status_code == 422
 
 
+def test_rename_interface_cascades_to_references(client):
+    # LAN is referenced by rules, the DHCP scope, a zone, and sshd. Renaming it must
+    # carry through to all of them, or the next Apply fails on the orphaned reference.
+    client.post("/api/v1/zones", headers=AUTH, json={"name": "trust", "interfaces": ["LAN"]})
+    client.patch("/api/v1/settings", headers=AUTH, json={"ssh_enabled": True, "ssh_listen": ["LAN"]})
+
+    ifaces = client.get("/api/v1/interfaces", headers=AUTH).json()
+    for i in ifaces:
+        if i["name"] == "LAN":
+            i["name"] = "LAN2"
+    assert client.put("/api/v1/interfaces", headers=AUTH, json=ifaces).status_code == 200
+
+    rules = client.get("/api/v1/rules", headers=AUTH).json()
+    assert not any(r["interface"] == "LAN" for r in rules)   # nothing left on the old name
+    assert any(r["interface"] == "LAN2" for r in rules)
+    # the locked anti-lockout (LAN -> firewall) rule followed the rename, still locked
+    lockout = next(r for r in rules if r["locked"] and r["direction"] == "to-firewall")
+    assert lockout["interface"] == "LAN2"
+
+    assert [d["interface"] for d in client.get("/api/v1/dhcp", headers=AUTH).json()] == ["LAN2"]
+    trust = next(z for z in client.get("/api/v1/zones", headers=AUTH).json()["zones"] if z["name"] == "trust")
+    assert trust["interfaces"] == ["LAN2"]
+    assert client.get("/api/v1/settings", headers=AUTH).json()["ssh_listen"] == ["LAN2"]
+
+    # The whole config still validates + applies - the orphaned-reference error is gone.
+    r = client.post("/api/v1/config/apply", headers=AUTH, json={"message": "rename LAN"})
+    assert r.status_code == 200
+
+
+def test_rename_interface_to_reserved_name_rejected(client):
+    ifaces = client.get("/api/v1/interfaces", headers=AUTH).json()
+    for i in ifaces:
+        if i["name"] == "LAN":
+            i["name"] = "any"           # collides with the Default Deny wildcard
+    assert client.put("/api/v1/interfaces", headers=AUTH, json=ifaces).status_code == 422
+
+
 def test_export_is_zip(client):
     z = client.get("/api/v1/config/export", headers=AUTH)
     assert z.status_code == 200 and z.content[:2] == b"PK"

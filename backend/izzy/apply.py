@@ -162,6 +162,15 @@ class Engine:
             path = config.NM_CONN_DIR / name
             path.write_text(content)
             path.chmod(0o600)
+        # Prune izzy-* keyfiles whose interface no longer exists (e.g. after a rename
+        # or removal): the connection id is derived from the logical name, so a renamed
+        # interface leaves its old izzy-<oldname> keyfile behind, still pinned to the
+        # same device. Left in place it competes for that device on the next reload /
+        # reboot. Only our own izzy-* profiles not in the current render are removed, so
+        # a live interface (e.g. izzy-wan) and any user/system connection are untouched.
+        for path in config.NM_CONN_DIR.glob("izzy-*.nmconnection"):
+            if path.name not in rendered.networkmanager:
+                path.unlink(missing_ok=True)
         self._run(["nmcli", "connection", "reload"], "reload NetworkManager", check=False)
         # Clear NM's auto-default "Wired connection N" profiles before bringing our
         # own up, so they cannot contend for the same device.
