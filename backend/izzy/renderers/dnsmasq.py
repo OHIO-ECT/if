@@ -50,7 +50,11 @@ def render_dnsmasq(
         "",
         "domain-needed",
         "bogus-priv",
-        "bind-interfaces",
+        # bind-dynamic, not bind-interfaces: dnsmasq starts even when a served interface
+        # has no address yet and binds once NetworkManager adds it. With bind-interfaces
+        # it died at boot with "unknown interface eth1" (it starts before NM brings the
+        # LAN up) and stayed down, so the LAN had no DHCP/DNS until the first Commit.
+        "bind-dynamic",
         f"dhcp-leasefile={config.VAR_DIR}/dnsmasq.leases",
         "",
     ]

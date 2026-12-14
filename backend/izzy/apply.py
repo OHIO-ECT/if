@@ -21,6 +21,7 @@ import asyncio
 import ipaddress
 import json
 import logging
+import os
 import secrets
 import shutil
 import subprocess
@@ -227,12 +228,18 @@ class Engine:
         config.SSHD_DROPIN_FILE.parent.mkdir(parents=True, exist_ok=True)
         config.SSHD_DROPIN_FILE.write_text(conf)
 
+        # Ubuntu 24.04 starts sshd from ssh.socket (socket activation). The socket listens
+        # on port 22 by itself and ignores the ListenAddress drop-in, and stopping only
+        # ssh.service leaves it listening: the next connection starts sshd again. So the
+        # socket is always turned off, and sshd runs as a plain service when SSH is on.
+        # Open sessions survive both (ssh.service uses KillMode=process).
         if s.ssh_enabled:
-            self._run(["systemctl", "enable", "--now", "ssh"], "enable sshd", check=False)
+            self._run(["systemctl", "disable", "--now", "ssh.socket"], "disable the ssh socket", check=False)
+            self._run(["systemctl", "enable", "--now", "ssh.service"], "enable sshd", check=False)
             # Reload so a changed ListenAddress takes effect without dropping sessions.
-            self._run(["systemctl", "reload", "ssh"], "reload sshd", check=False)
+            self._run(["systemctl", "reload", "ssh.service"], "reload sshd", check=False)
         else:
-            self._run(["systemctl", "disable", "--now", "ssh"], "disable sshd", check=False)
+            self._run(["systemctl", "disable", "--now", "ssh.socket", "ssh.service"], "disable sshd", check=False)
 
     # --- NAT64 (Jool): render the instance config + load/unload the module ---------
     def _wan_ipv4(self, interfaces) -> str | None:
@@ -274,11 +281,25 @@ class Engine:
             config.JOOL_CONFIG_FILE.parent.mkdir(parents=True, exist_ok=True)
             config.JOOL_CONFIG_FILE.write_text(conf)
             # Remove any prior instance first so the reload fully replaces it (idempotent).
-            self._run(["jool", "instance", "remove", config.JOOL_INSTANCE], "remove old jool instance", check=False)
+            if self._jool_instance_exists():
+                self._run(["jool", "instance", "remove", config.JOOL_INSTANCE], "remove old jool instance", check=False)
             self._run(["jool", "file", "handle", str(config.JOOL_CONFIG_FILE)], "load jool NAT64 instance", check=False)
         else:
             # NAT64 off (or no v4 source resolvable): ensure the instance is gone.
-            self._run(["jool", "instance", "remove", config.JOOL_INSTANCE], "remove jool instance", check=False)
+            if self._jool_instance_exists():
+                self._run(["jool", "instance", "remove", config.JOOL_INSTANCE], "remove jool instance", check=False)
+
+    def _jool_instance_exists(self) -> bool:
+        """True when the Jool module is loaded and our NAT64 instance is listed. Removing
+        an instance that does not exist makes the module log a kernel error ("The requested
+        instance does not exist"), which used to appear on every apply with NAT64 off."""
+        if not os.path.isdir("/sys/module/jool"):
+            return False
+        try:
+            proc = subprocess.run(["jool", "instance", "display"], capture_output=True, text=True, timeout=10)
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            return False
+        return config.JOOL_INSTANCE in proc.stdout
 
     def _run(self, cmd: list[str], what: str, check: bool = True) -> None:
         try:

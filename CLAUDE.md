@@ -136,8 +136,11 @@ Implemented 2026-06-28:
   resolvable falls back to loopback (never silently listen-all).
 - `apply.py` `_apply_ssh` (called from `apply_change` and `reapply_from_tree`, so it runs on
   every Apply and every boot) writes the drop-in only when `IZZY_APPLY` is on (a render
-  artifact always goes to RENDER_DIR), then `systemctl enable/disable --now ssh` to match
-  `ssh_enabled` and `reload ssh` to pick up ListenAddress. Service calls are best-effort
+  artifact always goes to RENDER_DIR), then matches `ssh_enabled`: off runs
+  `systemctl disable --now ssh.socket ssh.service`; on disables `ssh.socket` and runs
+  `systemctl enable --now ssh.service` + `reload ssh.service` to pick up ListenAddress.
+  Ubuntu 24.04 socket-activates sshd, and the socket ignores ListenAddress and keeps port
+  22 open if only the service is stopped (A3). Service calls are best-effort
   (check=False) so a box without openssh-server does not fail the apply.
 - UI: Settings page (reached from Main Menu -> Settings) has the SSH on/off pill plus an
   interface checkbox list. `setup.sh` installs `openssh-server`.

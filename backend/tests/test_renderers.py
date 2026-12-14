@@ -169,6 +169,9 @@ def test_dnsmasq_render():
     assert "server=8.8.8.8" in out
     assert "address=/ducky.lab/10.0.0.5" in out
     assert "interface=eth1" in out
+    # bind-dynamic so dnsmasq survives starting before the LAN has its address (S9).
+    assert "bind-dynamic" in out.splitlines()
+    assert "bind-interfaces" not in out.splitlines()
 
 
 def test_dnsmasq_ipv6_ra_slaac():
