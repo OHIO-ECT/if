@@ -34,9 +34,17 @@ def test_default_dhcp_client_is_auto(tmp_path):
     assert any(r.interface == "WAN" and r.protocol == "udp" and r.dest_port == "68" for r in auto)
 
 
+def test_shipped_defaults_carry_every_auto_rule(tmp_path):
+    # A fresh box renders straight from the shipped tree; the sync only runs on an
+    # Interfaces / DHCP / Settings save. An auto rule missing from the defaults is
+    # therefore missing on a new node: the LAN DHCP (udp/67) and DNS (53) server rules
+    # were, so the Default Deny dropped LAN DHCP/DNS until that first save (F12).
+    assert sync_auto_rules(_store(tmp_path)) is False
+
+
 def test_sync_is_idempotent_after_materialize(tmp_path):
     s = _store(tmp_path)
-    sync_auto_rules(s)  # materialize (also creates the LAN DHCP/DNS server rules)
+    sync_auto_rules(s)  # materialize (a no-op on the shipped defaults)
     before = [r.id for r in s.load_rules()]
     assert sync_auto_rules(s) is False  # second pass: nothing changes
     assert [r.id for r in s.load_rules()] == before

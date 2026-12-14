@@ -32,6 +32,8 @@ def test_nft_golden_default_tree():
         '\t\tiifname "eth1" tcp dport 80 counter accept comment "r-0005"  # Anti-Lockout HTTP Rule (LAN to Firewall)\n'
         '\t\tiifname "eth0" meta nfproto ipv4 meta l4proto icmp counter accept comment "r-0006"  # Allow ping to firewall\n'
         '\t\tiifname "eth0" meta nfproto ipv4 udp dport 68 counter accept comment "r-0007"  # DHCP client\n'
+        '\t\tiifname "eth1" meta nfproto ipv4 udp dport 67 counter accept comment "r-0008"  # DHCP server\n'
+        '\t\tiifname "eth1" meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 counter accept comment "r-0009"  # DNS server\n'
         '\t\tcounter drop comment "r-0099"  # Default Deny\n'
         "\t}\n"
         "\n"

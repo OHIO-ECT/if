@@ -5,4 +5,6 @@ r-0002,LAN,through,ipv4,accept,,,,,,true,false,false,false,Allow All
 r-0005,LAN,to-firewall,both,accept,,,tcp,80,,true,false,true,false,Anti-Lockout HTTP Rule (LAN to Firewall)
 r-0006,WAN,to-firewall,ipv4,accept,,,icmp,,,true,false,false,false,Allow ping to firewall
 r-0007,WAN,to-firewall,ipv4,accept,,,udp,68,,true,false,false,true,DHCP client
+r-0008,LAN,to-firewall,ipv4,accept,,,udp,67,,true,false,false,true,DHCP server
+r-0009,LAN,to-firewall,ipv4,accept,,,tcp_udp,53,,true,false,false,true,DNS server
 r-0099,any,through,any,drop,,,,,,true,false,true,false,Default Deny
